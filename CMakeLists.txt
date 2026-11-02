@@ -17,8 +17,9 @@ if(PS_NATIVE)
   add_compile_options(-march=native)
 endif()
 
-add_library(ps_engine INTERFACE)
-target_include_directories(ps_engine INTERFACE engine/include)
+add_library(ps_engine STATIC engine/src/state.cpp)
+target_include_directories(ps_engine PUBLIC engine/include)
+set_target_properties(ps_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 enable_testing()
 add_subdirectory(tests/cpp)

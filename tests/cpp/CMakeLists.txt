@@ -6,3 +6,4 @@ endfunction()
 
 ps_add_test(test_config)
 ps_add_test(test_board)
+ps_add_test(test_photosynthesis)
