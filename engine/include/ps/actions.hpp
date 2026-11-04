@@ -51,4 +51,15 @@ void apply_action(State& s, const RulesConfig& cfg, Action a);
 // Final score: tokens + light / light_points_per_victory_point.
 int final_score(const State& s, const RulesConfig& cfg, int player);
 
+// Number of seeds and trees the player has on the main board.
+int pieces_on_board(const State& s, int player);
+
+// Bit p is set iff player p wins (ties on score and pieces share the win).
+int winners_mask(const State& s, const RulesConfig& cfg);
+
+// Checks internal consistency of a state (piece conservation, masks, ranges).
+// Returns nullptr if consistent, otherwise a description of the first problem.
+// Meant for tests and debug builds; apply_action calls it when NDEBUG is unset.
+const char* check_invariants(const State& s, const RulesConfig& cfg);
+
 }  // namespace ps

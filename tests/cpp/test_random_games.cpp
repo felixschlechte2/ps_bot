@@ -19,7 +19,9 @@ int main() {
         CHECK(actions.size > 0);
         apply_action(s, cfg, actions.items[rng() % actions.size]);
         ++steps;
-        for (int p = 0; p < n; ++p) CHECK(s.players[p].light <= cfg.light_cap);
+        const char* problem = check_invariants(s, cfg);
+        if (problem) std::fprintf(stderr, "invariant: %s\n", problem);
+        CHECK(problem == nullptr);
       }
       CHECK(s.phase == Phase::kGameOver);
       CHECK_EQ(s.round, cfg.num_rounds());

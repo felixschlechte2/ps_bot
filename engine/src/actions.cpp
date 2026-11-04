@@ -133,11 +133,70 @@ void apply_action(State& s, const RulesConfig& cfg, Action a) {
     put_piece(s, dst, me, kSeed);
     s.locked |= bit(src) | bit(dst);
   }
+  assert(check_invariants(s, cfg) == nullptr);
+}
+
+const char* check_invariants(const State& s, const RulesConfig& cfg) {
+  if (s.num_players != cfg.num_players) return "num_players mismatch";
+  if (s.current_player >= s.num_players || s.first_player >= s.num_players)
+    return "player index out of range";
+  if (s.round > cfg.num_rounds()) return "round out of range";
+  if (s.sun >= kNumSunPositions) return "sun out of range";
+  if ((s.occupied | s.locked) & ~kBoard.all_mask) return "mask outside board";
+
+  std::array<std::array<int, kNumSizes>, kMaxPlayers> on_board{};
+  for (int c = 0; c < kNumCells; ++c) {
+    const bool occupied = s.occupied >> c & 1;
+    if (occupied != (s.cells[c] != kEmptyCell)) return "occupied mask mismatch";
+    if (!occupied) continue;
+    if (piece_owner(s.cells[c]) >= s.num_players) return "piece owner out of range";
+    ++on_board[piece_owner(s.cells[c])][piece_size(s.cells[c])];
+  }
+
+  for (int p = 0; p < s.num_players; ++p) {
+    const PlayerState& ps = s.players[p];
+    if (ps.light > cfg.light_cap) return "light above cap";
+    for (int k = 0; k < kNumSizes; ++k) {
+      if (ps.on_player_board[k] > cfg.column_capacity[k]) return "column over capacity";
+      // Pieces can only leave the game (to the box), never appear.
+      const int total = cfg.column_capacity[k] + cfg.initial_available[k];
+      if (ps.on_player_board[k] + ps.available[k] + on_board[p][k] > total)
+        return "too many pieces";
+    }
+  }
+  for (int i = 0; i < kNumLeafTypes; ++i)
+    if (s.pile_taken[i] > cfg.pile_size[i]) return "pile overdrawn";
+  if (s.phase == Phase::kGameOver && s.locked) return "locked spaces after game end";
+  return nullptr;
 }
 
 int final_score(const State& s, const RulesConfig& cfg, int player) {
   const PlayerState& p = s.players[player];
   return p.score + p.light / cfg.light_points_per_victory_point;
+}
+
+int pieces_on_board(const State& s, int player) {
+  int n = 0;
+  for (CellMask m = s.occupied; m; m &= m - 1)
+    n += piece_owner(s.cells[std::countr_zero(m)]) == player;
+  return n;
+}
+
+int winners_mask(const State& s, const RulesConfig& cfg) {
+  int best_score = -1;
+  int best_pieces = -1;
+  int mask = 0;
+  for (int p = 0; p < s.num_players; ++p) {
+    const int score = final_score(s, cfg, p);
+    const int pieces = pieces_on_board(s, p);
+    if (score > best_score || (score == best_score && pieces > best_pieces)) {
+      best_score = score;
+      best_pieces = pieces;
+      mask = 0;
+    }
+    if (score == best_score && pieces == best_pieces) mask |= 1 << p;
+  }
+  return mask;
 }
 
 }  // namespace ps
