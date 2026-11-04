@@ -96,3 +96,20 @@ def test_invalid_settings_rejected(client):
     assert res.status_code == 400
     res = client.post("/api/new", json={"num_players": 5, "seats": ["human"] * 5})
     assert res.status_code == 400
+
+
+def test_mcts_seat_plays_and_reports_analysis(client):
+    s = new_game(client, ["mcts", "random"], mcts_iterations=200)
+    while s["phase"] == "setup" or s["current_seat"] != "mcts":
+        s = client.post("/api/bot_step").json()
+    while s["current_seat"] == "mcts":
+        s = client.post("/api/bot_step").json()
+    turn = s["last_bot_turn"]
+    assert turn["player"] == 0
+    assert turn["decisions"][-1]["chosen"]["kind"] == "end"
+    for d in turn["decisions"]:
+        assert d["top"] and all({"kind", "visits", "value", "size"} <= c.keys() for c in d["top"])
+        assert d["iterations"] in (0, 200)
+
+    res = client.post("/api/new", json={"num_players": 2, "seats": ["mcts", "mcts"], "mcts_iterations": 5})
+    assert res.status_code == 400

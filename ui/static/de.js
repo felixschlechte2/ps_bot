@@ -4,7 +4,7 @@ const DE = {
   playerNames: ["Blau", "Orange", "Gelb", "Grün"],
   sizeNames: ["Samen", "kleiner Baum", "mittlerer Baum", "großer Baum"],
   sizeNamesPlural: ["Samen", "Kleine Bäume", "Mittlere Bäume", "Große Bäume"],
-  seatNames: { human: "Mensch", random: "Zufallsbot" },
+  seatNames: { human: "Mensch", random: "Zufallsbot", mcts: "MCTS-Bot" },
   phase: {
     setup: "Aufbau: Stelle einen kleinen Baum auf ein freies Randfeld.",
     life_cycle: "Aktionsphase",
@@ -25,6 +25,13 @@ const DE = {
   players: "Spieler",
   revolutions: "Sonnenumläufe",
   shadowRestriction: "Kein Pflanzen/Wachsen im Schatten (fortgeschritten)",
+  mctsIterations: "MCTS-Simulationen pro Aktion",
+  botAnalysis: "Bot-Analyse",
+  botAnalysisEmpty: "Noch keine MCTS-Suche.",
+  botSearch: (name, its, ms, reused) =>
+    `${name}: ${its} Simulationen in ${ms} ms` + (reused ? ` (+${reused} wiederverwendet)` : ""),
+  botCandidate: (text, visits, value) => `${text} — ${visits}× besucht, Gewinnchance ${Math.round(value * 100)} %`,
+  onlyMove: "einziger möglicher Zug",
 
   round: (r, total) => `Runde ${r} / ${total}`,
   revolution: (n, total) => `Umlauf ${n} / ${total}`,

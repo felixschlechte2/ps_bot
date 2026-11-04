@@ -13,7 +13,7 @@ sys.path.insert(0, os.environ.get("PS_BUILD_DIR", os.path.join(ROOT, "build")))
 
 import ps_engine  # noqa: E402
 
-SEAT_TYPES = ("human", "random")
+SEAT_TYPES = ("human", "random", "mcts")
 
 
 @dataclass
@@ -21,7 +21,8 @@ class Settings:
     num_players: int = 2
     revolutions: int = 3
     shadow_restriction: bool = False
-    seats: list[str] = field(default_factory=lambda: ["human", "random"])
+    seats: list[str] = field(default_factory=lambda: ["human", "mcts"])
+    mcts_iterations: int = 5000
 
     def validate(self) -> None:
         if not 2 <= self.num_players <= 4:
@@ -30,6 +31,8 @@ class Settings:
             raise ValueError("revolutions must be 3 or 4")
         if len(self.seats) != self.num_players or any(s not in SEAT_TYPES for s in self.seats):
             raise ValueError(f"seats must be {self.num_players} entries of {SEAT_TYPES}")
+        if not 10 <= self.mcts_iterations <= 200_000:
+            raise ValueError("mcts_iterations must be between 10 and 200000")
 
 
 class RandomBot:
@@ -48,6 +51,36 @@ class RandomBot:
         return self.rng.choice(actions)
 
 
+class MctsBot:
+    """C++ MCTS; keeps its search tree between the actions of a turn."""
+
+    def __init__(self, iterations: int, seed: int):
+        self.mcts = ps_engine.Mcts(iterations=iterations, seed=seed)
+
+    def choose(self, game: ps_engine.Game) -> int:
+        return self.mcts.search(game)
+
+    def info(self, game: ps_engine.Game) -> dict:
+        """Stats of the last search; call before applying the chosen action."""
+        stats = self.mcts.stats()
+        cells = game.cells()
+
+        def size_on(action: dict) -> int:
+            piece = cells[action["args"][0]] if action["args"] and action["kind"] != "buy" else None
+            return piece[1] if piece else 0
+
+        return {
+            "iterations": stats["iterations"],
+            "elapsed_ms": round(stats["elapsed_ms"], 1),
+            "reused_visits": stats["reused_visits"],
+            "top": [
+                {**d, "size": size_on(d), "visits": c["visits"], "value": round(c["value"], 3)}
+                for c in stats["children"][:5]
+                for d in [describe(c["action"])]
+            ],
+        }
+
+
 def describe(action: int) -> dict:
     kind, *args = ps_engine.describe_action(action)
     return {"id": action, "kind": kind, "args": list(args)}
@@ -56,7 +89,6 @@ def describe(action: int) -> dict:
 class Session:
     def __init__(self, settings: Settings | None = None, seed: int | None = None):
         self.rng = random.Random(seed)
-        self.bots = {"random": RandomBot(self.rng)}
         self.new_game(settings or Settings())
 
     # --- Game control ------------------------------------------------------
@@ -66,6 +98,7 @@ class Session:
         self.settings = settings
         self.game = self._fresh_game()
         self.history: list[tuple[int, int]] = []  # (player, action)
+        self._make_bots()
 
     def apply(self, action: int) -> None:
         player = self.game.current_player
@@ -81,7 +114,21 @@ class Session:
         seat = self.current_seat()
         if seat is None or seat == "human":
             raise ValueError("it is not a bot's turn")
-        action = self.bots[seat].choose(self.game)
+        player = self.game.current_player
+        bot = self.bots[player]
+        action = bot.choose(self.game)
+        if hasattr(bot, "info"):
+            # Collect all decisions of the bot's current turn.
+            continues_turn = (
+                self.history
+                and self.history[-1][0] == player
+                and ps_engine.describe_action(self.history[-1][1]) != ("end",)
+                and self.last_bot_turn
+                and self.last_bot_turn["player"] == player
+            )
+            if not continues_turn:
+                self.last_bot_turn = {"player": player, "decisions": []}
+            self.last_bot_turn["decisions"].append({"chosen": describe(action), **bot.info(self.game)})
         self.apply(action)
         return action
 
@@ -95,6 +142,7 @@ class Session:
                 self.history.pop()
         if self.history:
             self.history.pop()
+        self.last_bot_turn = None
         self._replay()
 
     # --- Save / load -------------------------------------------------------
@@ -108,6 +156,7 @@ class Session:
         self.settings = settings
         self.history = []
         self.game = self._fresh_game()
+        self._make_bots()
         for action in data["actions"]:
             self.apply(int(action))
 
@@ -162,9 +211,22 @@ class Session:
             "log": [{"player": p, **describe(a)} for p, a in self.history],
             "winners": g.winners() if over else [],
             "can_undo": bool(self.history),
+            "last_bot_turn": self.last_bot_turn,
         }
 
     # --- Internals -----------------------------------------------------------
+
+    def _make_bots(self) -> None:
+        """One bot per seat (None for humans); each MCTS seat has its own tree."""
+        self.last_bot_turn = None
+        self.bots = []
+        for seat in self.settings.seats:
+            if seat == "random":
+                self.bots.append(RandomBot(self.rng))
+            elif seat == "mcts":
+                self.bots.append(MctsBot(self.settings.mcts_iterations, self.rng.randrange(1, 2**31)))
+            else:
+                self.bots.append(None)
 
     def _fresh_game(self) -> ps_engine.Game:
         s = self.settings

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "ps/actions.hpp"
+#include "ps/mcts.hpp"
 
 namespace nb = nanobind;
 using namespace ps;
@@ -135,6 +136,25 @@ struct Game {
   }
 };
 
+nb::dict mcts_stats(const Mcts& m) {
+  const MctsStats& st = m.stats();
+  nb::dict d;
+  d["iterations"] = st.iterations;
+  d["reused_visits"] = st.reused_visits;
+  d["tree_size"] = st.tree_size;
+  d["elapsed_ms"] = st.elapsed_ms;
+  nb::list children;
+  for (const MctsChildStats& c : st.children) {
+    nb::dict cd;
+    cd["action"] = static_cast<int>(c.action);
+    cd["visits"] = c.visits;
+    cd["value"] = c.value;
+    children.append(cd);
+  }
+  d["children"] = children;
+  return d;
+}
+
 // Same tuple format as reference/ps_reference.py.
 nb::tuple describe_action(int a) {
   if (a < 0 || a >= kNumActions) throw std::out_of_range("action");
@@ -157,6 +177,37 @@ NB_MODULE(ps_engine, m) {
     if (c < 0 || c >= kNumCells) throw std::out_of_range("cell");
     return std::pair{kBoard.coord[c].q, kBoard.coord[c].r};
   });
+
+  nb::class_<Mcts>(m, "Mcts")
+      .def(
+          "__init__",
+          [](Mcts* self, int iterations, double time_limit_ms, double exploration,
+             double rollout_end_turn_prob, double score_weight, double score_scale,
+             bool reuse_tree, std::uint64_t seed) {
+            MctsConfig c;
+            c.iterations = iterations;
+            c.time_limit_ms = time_limit_ms;
+            c.exploration = exploration;
+            c.rollout_end_turn_prob = rollout_end_turn_prob;
+            c.score_weight = score_weight;
+            c.score_scale = score_scale;
+            c.reuse_tree = reuse_tree;
+            c.seed = seed;
+            new (self) Mcts(c);
+          },
+          nb::arg("iterations") = 5000, nb::arg("time_limit_ms") = 0.0,
+          nb::arg("exploration") = 1.0, nb::arg("rollout_end_turn_prob") = 0.0,
+          nb::arg("score_weight") = 0.0, nb::arg("score_scale") = 20.0,
+          nb::arg("reuse_tree") = true, nb::arg("seed") = 1)
+      .def(
+          "search",
+          [](Mcts& m, const Game& g) {
+            if (g.state.phase == Phase::kGameOver) throw std::invalid_argument("game is over");
+            return static_cast<int>(m.search(g.state, g.cfg));
+          },
+          nb::call_guard<nb::gil_scoped_release>())
+      .def("stats", &mcts_stats)
+      .def("reset", &Mcts::reset);
 
   nb::class_<Game>(m, "Game")
       .def(nb::init<int, int, bool>(), nb::arg("num_players") = 2, nb::arg("revolutions") = 3,
