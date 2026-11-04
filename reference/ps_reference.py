@@ -60,6 +60,7 @@ class Config:
         (22, 21, 20),
     )
     light_row_length: int = 3  # light track rows {0,1,2}, {3,4,5}, ...
+    empty_pile_bonus: int = 1  # harvest with all matching/lower piles empty
 
     @staticmethod
     def default(num_players: int) -> "Config":
@@ -199,7 +200,7 @@ def _take_token(s: State, cell: int) -> int:
     pile = leaves(cell) - 1
     while pile >= 0 and not s.piles[pile]:
         pile -= 1
-    return s.piles[pile].pop(0) if pile >= 0 else 0
+    return s.piles[pile].pop(0) if pile >= 0 else s.cfg.empty_pile_bonus
 
 
 def apply_action(s: State, action: tuple) -> None:

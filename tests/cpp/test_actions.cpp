@@ -165,7 +165,7 @@ void test_harvest_tokens() {
   const int ring1 = kBoard.shadow[0][kCenter][0];
   place(t, ring1, 0, kLarge);
   apply_action(t, cfg, harvest_action(ring1));
-  CHECK_EQ(t.players[0].score, 17);  // all lower piles empty: no token
+  CHECK_EQ(t.players[0].score, 17 + cfg.empty_pile_bonus);  // all lower piles empty
 }
 
 void test_two_player_center_uses_three_leaf_pile() {

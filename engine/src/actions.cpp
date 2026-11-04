@@ -21,7 +21,7 @@ int take_token(State& s, const RulesConfig& cfg, int cell) {
   for (int pile = kBoard.leaves[cell] - 1; pile >= 0; --pile) {
     if (s.pile_taken[pile] < cfg.pile_size[pile]) return cfg.piles[pile][s.pile_taken[pile]++];
   }
-  return 0;
+  return cfg.empty_pile_bonus;
 }
 
 void next_turn(State& s, const RulesConfig& cfg) {

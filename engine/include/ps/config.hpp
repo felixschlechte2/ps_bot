@@ -54,6 +54,10 @@ struct RulesConfig {
   // track. Rows are {0,1,2}, {3,4,5}, ..., {18,19,20}; 0 light scores nothing.
   int light_track_row_length = 3;
 
+  // Points for harvesting when the matching pile and all lower piles are empty
+  // (not covered by the rules; project decision).
+  int empty_pile_bonus = 1;
+
   int num_rounds() const { return revolutions * kNumSunPositions; }
 };
 

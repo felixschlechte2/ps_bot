@@ -44,9 +44,11 @@ def test_random_games_keep_invariants(players):
         s = play_random(ref.Config.default(players), rng)
         assert s.round == 18
         assert len(ref.winners(s)) >= 1
-        # Collected points equal the value of the tokens missing from the piles.
+        # Collected points equal the value of the tokens missing from the piles,
+        # plus a bonus for each harvest after all lower piles ran out.
         initial = sum(sum(p) for p in ref.Config.default(players).piles)
-        assert sum(p.score for p in s.players) == initial - sum(map(sum, s.piles))
+        extra = sum(p.score for p in s.players) - (initial - sum(map(sum, s.piles)))
+        assert extra >= 0 and extra % s.cfg.empty_pile_bonus == 0
 
 
 def test_setup_places_two_small_trees_on_edge():

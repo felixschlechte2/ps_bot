@@ -115,7 +115,7 @@ get locked (German rules: every space may only be affected once per turn). Conse
 | Action | Cost | Conditions | Effect |
 |---|---|---|---|
 | **Buy** (kind k) | price of the cheapest piece of k on the player board | at least one piece of k on the player board | piece moves to available area. Involves no space. |
-| **Plant** (src → dst) | 1 | own tree (size ≥ 1) on `src`; `dst` empty **[ASSUMPTION]**; `1 <= dist(src, dst) <= size(src)` (a radius, so pieces in between do not matter); a seed in the available area; `src`, `dst` not locked | seed from available area placed on `dst` |
+| **Plant** (src → dst) | 1 | own tree (size ≥ 1) on `src`; `dst` empty; `1 <= dist(src, dst) <= size(src)` (a radius, so pieces in between do not matter); a seed in the available area; `src`, `dst` not locked | seed from available area placed on `dst` |
 | **Grow** (space) | seed→small 1, small→medium 2, medium→large 3 | own piece of size < 3 on the space; next size in the available area; space not locked | piece replaced by next size; old piece returns to the player board (or the box if its column is full) |
 | **Harvest** (space) | 4 | own large tree on the space; space not locked | tree returns to the player board (or the box); player takes the top scoring token of the pile matching the space's leaves |
 
@@ -131,8 +131,9 @@ Piles by leaves, top to bottom **[ASSUMPTION]**:
 | 1 | 14, 14, 13, 13, 13, 12, 12, 12, 12 |
 
 - If the matching pile is empty, take the top token of the next pile with fewer
-  leaves, and so on. If all of those are empty, the harvest still happens but
-  yields no token **[ASSUMPTION]**.
+  leaves, and so on. If all of those are empty, the harvest still happens and
+  yields a bonus of 1 point instead of a token (not covered by the rules;
+  project decision, `empty_pile_bonus`).
 - **2 players:** the 4-leaf pile is not used (it starts empty), so harvesting
   in the center takes from the 3-leaf pile — this follows from the rule above.
 
