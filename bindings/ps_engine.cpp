@@ -6,6 +6,7 @@
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <stdexcept>
@@ -14,6 +15,8 @@
 #include <vector>
 
 #include "ps/actions.hpp"
+#include "ps/eval.hpp"
+#include "ps/features.hpp"
 #include "ps/mcts.hpp"
 
 namespace nb = nanobind;
@@ -127,6 +130,17 @@ struct Game {
     return d;
   }
 
+  // features()[p][i] = feature i (see FEATURE_NAMES) of player p.
+  std::vector<std::vector<double>> features() const {
+    AllFeatures f;
+    compute_features(state, cfg, f);
+    std::vector<std::vector<double>> out;
+    for (int p = 0; p < cfg.num_players; ++p) out.emplace_back(f[p].begin(), f[p].end());
+    return out;
+  }
+
+  double progress() const { return game_progress(state, cfg); }
+
   std::vector<int> winners() const {
     const int mask = winners_mask(state, cfg);
     std::vector<int> out;
@@ -134,6 +148,22 @@ struct Game {
       if (mask >> p & 1) out.push_back(p);
     return out;
   }
+};
+
+LinearEval make_eval(const std::vector<double>& start, const std::vector<double>& end) {
+  if (start.size() != kNumFeatures || end.size() != kNumFeatures)
+    throw std::invalid_argument("weights need one entry per feature (" +
+                                std::to_string(kNumFeatures) + ")");
+  LinearEval e;
+  std::copy(start.begin(), start.end(), e.start.begin());
+  std::copy(end.begin(), end.end(), e.end.begin());
+  return e;
+}
+
+struct Greedy {
+  LinearEval eval;
+  std::uint64_t rng;
+  ActionList scratch;
 };
 
 nb::dict mcts_stats(const Mcts& m) {
@@ -172,6 +202,10 @@ NB_MODULE(ps_engine, m) {
   m.doc() = "Fast Photosynthesis game engine";
   m.attr("NUM_ACTIONS") = kNumActions;
   m.attr("NUM_CELLS") = kNumCells;
+  {
+    std::vector<std::string> names(kFeatureNames.begin(), kFeatureNames.end());
+    m.attr("FEATURE_NAMES") = names;
+  }
   m.def("describe_action", &describe_action);
   m.def("cell_coord", [](int c) {
     if (c < 0 || c >= kNumCells) throw std::out_of_range("cell");
@@ -183,7 +217,10 @@ NB_MODULE(ps_engine, m) {
           "__init__",
           [](Mcts* self, int iterations, double time_limit_ms, double exploration,
              double rollout_end_turn_prob, double score_weight, double score_scale,
-             bool reuse_tree, std::uint64_t seed) {
+             bool reuse_tree, std::uint64_t seed,
+             std::optional<std::vector<double>> eval_start,
+             std::optional<std::vector<double>> eval_end, double rollout_greedy_prob,
+             int rollout_rounds, double eval_scale) {
             MctsConfig c;
             c.iterations = iterations;
             c.time_limit_ms = time_limit_ms;
@@ -193,12 +230,24 @@ NB_MODULE(ps_engine, m) {
             c.score_scale = score_scale;
             c.reuse_tree = reuse_tree;
             c.seed = seed;
+            if (eval_start || eval_end) {
+              c.use_evaluator = true;
+              c.evaluator = make_eval(eval_start.value_or(*eval_end), eval_end.value_or(*eval_start));
+            } else if (rollout_greedy_prob > 0 || rollout_rounds >= 0) {
+              throw std::invalid_argument("rollout_greedy_prob / rollout_rounds need eval weights");
+            }
+            c.rollout_greedy_prob = rollout_greedy_prob;
+            c.rollout_rounds = rollout_rounds;
+            c.eval_scale = eval_scale;
             new (self) Mcts(c);
           },
           nb::arg("iterations") = 5000, nb::arg("time_limit_ms") = 0.0,
           nb::arg("exploration") = 1.0, nb::arg("rollout_end_turn_prob") = 0.0,
           nb::arg("score_weight") = 0.0, nb::arg("score_scale") = 20.0,
-          nb::arg("reuse_tree") = true, nb::arg("seed") = 1)
+          nb::arg("reuse_tree") = true, nb::arg("seed") = 1,
+          nb::arg("eval_start") = nb::none(), nb::arg("eval_end") = nb::none(),
+          nb::arg("rollout_greedy_prob") = 0.0, nb::arg("rollout_rounds") = -1,
+          nb::arg("eval_scale") = 10.0)
       .def(
           "search",
           [](Mcts& m, const Game& g) {
@@ -208,6 +257,19 @@ NB_MODULE(ps_engine, m) {
           nb::call_guard<nb::gil_scoped_release>())
       .def("stats", &mcts_stats)
       .def("reset", &Mcts::reset);
+
+  nb::class_<Greedy>(m, "Greedy")
+      .def(
+          "__init__",
+          [](Greedy* self, const std::vector<double>& start, std::optional<std::vector<double>> end,
+             std::uint64_t seed) {
+            new (self) Greedy{make_eval(start, end.value_or(start)), seed ? seed : 1, {}};
+          },
+          nb::arg("start"), nb::arg("end") = nb::none(), nb::arg("seed") = 1)
+      .def("choose", [](Greedy& g, const Game& game) {
+        if (game.state.phase == Phase::kGameOver) throw std::invalid_argument("game is over");
+        return static_cast<int>(greedy_action(game.state, game.cfg, g.eval, g.rng, g.scratch));
+      });
 
   nb::class_<Game>(m, "Game")
       .def(nb::init<int, int, bool>(), nb::arg("num_players") = 2, nb::arg("revolutions") = 3,
@@ -220,6 +282,8 @@ NB_MODULE(ps_engine, m) {
       .def("player", &Game::player)
       .def("final_scores", &Game::final_scores)
       .def("winners", &Game::winners)
+      .def("features", &Game::features)
+      .def("progress", &Game::progress)
       .def("shadow_heights", &Game::shadow_heights)
       .def("buy_price", &Game::buy_price)
       .def("rules", &Game::rules)

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "ps/actions.hpp"
+#include "ps/eval.hpp"
 
 namespace ps {
 
@@ -29,6 +30,18 @@ struct MctsConfig {
   double score_scale = 20.0;
   bool reuse_tree = true;
   std::uint64_t seed = 1;
+
+  // Heuristic options (need use_evaluator = true):
+  // - rollout_greedy_prob: chance that a rollout step plays the greedy action
+  //   of `evaluator` instead of a random one (slower, better rollouts).
+  // - rollout_rounds: stop rollouts after this many round ends and score the
+  //   position with the evaluator instead (-1 = play to the end; 0 = score
+  //   the leaf directly). Reward = sigmoid(relative value / eval_scale).
+  bool use_evaluator = false;
+  LinearEval evaluator;
+  double rollout_greedy_prob = 0.0;
+  int rollout_rounds = -1;
+  double eval_scale = 10.0;
 };
 
 struct MctsChildStats {
@@ -78,7 +91,9 @@ class Mcts {
   void keep_subtree(int new_root);
   int select_child(int node, int player) const;
   void expand(int node, const State& s, const RulesConfig& cfg);
-  void rollout(State& s, const RulesConfig& cfg);
+  // Plays the rollout and returns the rewards (terminal or evaluated).
+  Rewards rollout(State& s, const RulesConfig& cfg);
+  Rewards evaluate(const State& s, const RulesConfig& cfg) const;
   void fill_stats(int iterations, double elapsed_ms);
 
   MctsConfig config_;
@@ -86,6 +101,7 @@ class Mcts {
   std::vector<Node> nodes_;  // nodes_[0] is the root
   State root_state_{};
   ActionList actions_;
+  ActionList greedy_scratch_;
   std::vector<int> path_;
   MctsStats stats_;
 };

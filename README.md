@@ -48,13 +48,29 @@ invariants after every action.
   actions, one value per player (max-n), random rollouts, tree reuse within a
   turn. About 40k simulations/s on one core.
 
-Measure bots against each other (seats rotate, games run in parallel):
+- **Greedy** (`greedy:<heuristic>`): plays the action whose result the
+  heuristic rates best.
+
+Bot specs are documented in `tools/bots.py`, e.g. `random`, `greedy:basic`,
+`mcts:1000`, `mcts:ms=50` (50 ms per decision), `mcts:ms=50:eval=basic:rounds=2`.
+
+## Heuristics
+
+Define your own in `heuristics/definitions.py`: weight tables over position
+features (fast, usable in greedy and MCTS) or Python functions (greedy only).
+MCTS can use a heuristic for rollouts (`greedy=<p>`) and/or to score positions
+after a few rounds instead of playing to the end (`rounds=<n>`).
+
+## Evaluation: tournament with Elo
 
 ```bash
-.venv/bin/python -m tools.arena random mcts:1000 --games 200
-.venv/bin/python -m tools.arena mcts:1000 mcts:5000 --games 200
-.venv/bin/python -m tools.arena mcts:1000 mcts:1000:exploration=0.5 --games 200
+.venv/bin/python -m tools.tournament random greedy:basic mcts:ms=50 \
+    mcts:ms=50:eval=basic:rounds=2 --games 100 --out results/run.json
 ```
+
+Plays every pairing (or every group with `--players 3/4`), then prints Elo
+ratings (Bradley-Terry fit, 95% bootstrap intervals), win rates, average points
+and a head-to-head table. `tools/arena.py` is the quick version for one matchup.
 
 ## Web UI (German)
 

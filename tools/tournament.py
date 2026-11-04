@@ -1,0 +1,217 @@
+"""Round-robin tournament between bots with win rates and Elo ratings.
+
+Every combination of bots plays --games games (seats rotate). Each game is
+turned into pairwise results (winner beats everyone, the others are ordered by
+score; equal = draw), and Elo ratings are fitted to all pairwise results
+(Bradley-Terry maximum likelihood, the statistically exact form of Elo for a
+fixed set of games). 95% intervals come from bootstrapping over games.
+
+Examples (from the repository root):
+    .venv/bin/python -m tools.tournament random greedy:basic mcts:1000 --games 100
+    .venv/bin/python -m tools.tournament mcts:1000 mcts:1000:eval=basic:rounds=2 \\
+        mcts:3000 --games 200 --out results/eval_vs_plain.json
+    .venv/bin/python -m tools.tournament random mcts:300 mcts:1000 greedy:basic --players 4
+
+Bot specs: see tools/bots.py. The first bot is the Elo anchor (default rating
+1000) unless --anchor names another one.
+"""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import math
+import multiprocessing as mp
+import os
+import random
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from tools.bots import make_bot, ps_engine  # noqa: E402
+
+
+# --- Playing -----------------------------------------------------------------
+
+
+def play_game(job) -> dict:
+    """job = (bot specs per seat, seed, revolutions)."""
+    seats, seed, revolutions = job
+    bots = [make_bot(spec, seed * 10 + i + 1) for i, spec in enumerate(seats)]
+    game = ps_engine.Game(len(seats), revolutions)
+    while game.phase != "game_over":
+        game.apply(bots[game.current_player].choose(game))
+    return {"seats": seats, "scores": game.final_scores(), "winners": game.winners()}
+
+
+def make_jobs(specs: list[str], players: int, games: int, seed: int, revolutions: int) -> list:
+    jobs = []
+    for combo in itertools.combinations(range(len(specs)), players):
+        for g in range(games):
+            # Rotate seats so every bot of the combo plays every seat.
+            order = [combo[(i + g) % players] for i in range(players)]
+            jobs.append(([specs[i] for i in order], seed * 1_000_003 + len(jobs), revolutions))
+    return jobs
+
+
+# --- Rating ------------------------------------------------------------------
+
+
+def pairwise(game: dict) -> list[tuple[str, str, float]]:
+    """(a, b, score of a against b) for every pair of seats in a game."""
+    seats, scores, winners = game["seats"], game["scores"], set(game["winners"])
+    out = []
+    for i, j in itertools.combinations(range(len(seats)), 2):
+        if (i in winners) != (j in winners):
+            s = 1.0 if i in winners else 0.0
+        elif scores[i] != scores[j] and not (i in winners and j in winners):
+            s = 1.0 if scores[i] > scores[j] else 0.0
+        else:
+            s = 0.5
+        if seats[i] != seats[j]:
+            out.append((seats[i], seats[j], s))
+    return out
+
+
+def fit_elo(specs: list[str], games: list[dict], anchor: str, anchor_rating: float) -> dict:
+    """Bradley-Terry fit (MM algorithm) with one virtual draw per pair as prior."""
+    idx = {s: i for i, s in enumerate(specs)}
+    n = len(specs)
+    wins = [0.0] * n
+    count = [[0.0] * n for _ in range(n)]
+    for i, j in itertools.combinations(range(n), 2):  # prior: one draw per pair
+        count[i][j] += 1
+        count[j][i] += 1
+        wins[i] += 0.5
+        wins[j] += 0.5
+    for g in games:
+        for a, b, s in pairwise(g):
+            i, j = idx[a], idx[b]
+            count[i][j] += 1
+            count[j][i] += 1
+            wins[i] += s
+            wins[j] += 1 - s
+    gamma = [1.0] * n
+    for _ in range(2000):
+        new = []
+        for i in range(n):
+            denom = sum(count[i][j] / (gamma[i] + gamma[j]) for j in range(n) if j != i and count[i][j])
+            new.append(wins[i] / denom if denom else gamma[i])
+        norm = math.exp(sum(math.log(x) for x in new) / n)
+        new = [x / norm for x in new]
+        done = max(abs(math.log(a / b)) for a, b in zip(new, gamma)) < 1e-10
+        gamma = new
+        if done:
+            break
+    offset = anchor_rating - 400 * math.log10(gamma[idx[anchor]])
+    return {s: 400 * math.log10(gamma[idx[s]]) + offset for s in specs}
+
+
+def summarize(specs: list[str], games: list[dict]) -> dict:
+    stats = {s: {"games": 0, "wins": 0.0, "points": 0} for s in specs}
+    matrix = {a: {b: [0.0, 0] for b in specs} for a in specs}
+    for g in games:
+        for seat, spec in enumerate(g["seats"]):
+            st = stats[spec]
+            st["games"] += 1
+            st["points"] += g["scores"][seat]
+            if seat in g["winners"]:
+                st["wins"] += 1.0 / len(g["winners"])
+        for a, b, s in pairwise(g):
+            matrix[a][b][0] += s
+            matrix[a][b][1] += 1
+            matrix[b][a][0] += 1 - s
+            matrix[b][a][1] += 1
+    return {"stats": stats, "matrix": matrix}
+
+
+# --- Main --------------------------------------------------------------------
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("specs", nargs="+", help="bot specs (at least 2, all different)")
+    parser.add_argument("--games", type=int, default=100, help="games per bot combination")
+    parser.add_argument("--players", type=int, default=2, choices=(2, 3, 4))
+    parser.add_argument("--revolutions", type=int, default=3)
+    parser.add_argument("--anchor", help="bot spec with the fixed rating (default: first bot)")
+    parser.add_argument("--anchor-rating", type=float, default=1000.0)
+    parser.add_argument("--bootstrap", type=int, default=300, help="resamples for the 95%% interval")
+    parser.add_argument("--workers", type=int, default=os.cpu_count())
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--out", help="write all games and results to this JSON file")
+    args = parser.parse_args()
+
+    specs = args.specs
+    if len(set(specs)) != len(specs):
+        parser.error("bot specs must be different (add e.g. :seed=2 to distinguish copies)")
+    if len(specs) < args.players:
+        parser.error(f"need at least {args.players} bots for --players {args.players}")
+    anchor = args.anchor or specs[0]
+    if anchor not in specs:
+        parser.error("--anchor must be one of the bot specs")
+    for spec in specs:
+        make_bot(spec, 0)  # validate early
+
+    jobs = make_jobs(specs, args.players, args.games, args.seed, args.revolutions)
+    start = time.time()
+    games = []
+    with mp.Pool(args.workers) as pool:
+        for i, g in enumerate(pool.imap_unordered(play_game, jobs), 1):
+            games.append(g)
+            print(f"\r{i}/{len(jobs)} games", end="", file=sys.stderr, flush=True)
+    print(file=sys.stderr)
+    elapsed = time.time() - start
+
+    elo = fit_elo(specs, games, anchor, args.anchor_rating)
+    rng = random.Random(args.seed)
+    samples = {s: [] for s in specs}
+    for _ in range(args.bootstrap):
+        resample = [games[rng.randrange(len(games))] for _ in games]
+        for s, r in fit_elo(specs, resample, anchor, args.anchor_rating).items():
+            samples[s].append(r)
+    interval = {}
+    for s in specs:
+        xs = sorted(samples[s])
+        lo, hi = xs[int(0.025 * len(xs))], xs[min(len(xs) - 1, int(0.975 * len(xs)))]
+        interval[s] = (lo, hi)
+    summary = summarize(specs, games)
+
+    print(f"{len(games)} games, {args.players} players per game, {elapsed:.1f} s")
+    print(f"Elo anchor: {anchor} = {args.anchor_rating:.0f}\n")
+    width = max(len(s) for s in specs) + 2
+    print(f"{'#':>2}  {'bot':<{width}} {'Elo':>6} {'95% interval':>15} {'win rate':>9} {'avg points':>11} {'games':>6}")
+    ranked = sorted(specs, key=lambda s: -elo[s])
+    for rank, s in enumerate(ranked, 1):
+        st = summary["stats"][s]
+        lo, hi = interval[s]
+        print(f"{rank:>2}  {s:<{width}} {elo[s]:>6.0f} {f'[{lo:.0f}, {hi:.0f}]':>15} "
+              f"{100 * st['wins'] / st['games']:>8.1f}% {st['points'] / st['games']:>11.1f} {st['games']:>6}")
+
+    print("\nHead to head (row's score against column, in %):")
+    short = [f"#{i}" for i in range(1, len(ranked) + 1)]
+    print(f"{'':>4}" + "".join(f"{c:>7}" for c in short))
+    for i, a in enumerate(ranked):
+        cells = []
+        for b in ranked:
+            s, n = summary["matrix"][a][b]
+            cells.append("     -" if a == b or n == 0 else f"{100 * s / n:>6.1f}")
+        print(f"{short[i]:>4} " + " ".join(cells))
+
+    if args.out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        with open(args.out, "w") as f:
+            json.dump({
+                "args": vars(args),
+                "elo": elo,
+                "interval": interval,
+                "stats": summary["stats"],
+                "games": games,
+            }, f, indent=1)
+        print(f"\nSaved to {args.out}")
+
+
+if __name__ == "__main__":
+    main()

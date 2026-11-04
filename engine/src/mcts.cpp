@@ -115,10 +115,30 @@ void Mcts::expand(int node, const State& s, const RulesConfig& cfg) {
   nodes_[node].expanded = 1;
 }
 
-void Mcts::rollout(State& s, const RulesConfig& cfg) {
+Rewards Mcts::evaluate(const State& s, const RulesConfig& cfg) const {
+  if (s.phase == Phase::kGameOver) return terminal_rewards(s, cfg, config_);
+  std::array<double, kMaxPlayers> rel;
+  relative_values(s, cfg, config_.evaluator, rel);
+  Rewards r{};
+  for (int p = 0; p < s.num_players; ++p)
+    r[p] = static_cast<float>(1.0 / (1.0 + std::exp(-rel[p] / config_.eval_scale)));
+  return r;
+}
+
+Rewards Mcts::rollout(State& s, const RulesConfig& cfg) {
   const auto end_threshold =
       static_cast<std::uint32_t>(config_.rollout_end_turn_prob * 4294967296.0);
+  const bool heuristic = config_.use_evaluator;
+  const auto greedy_threshold = static_cast<std::uint32_t>(
+      (heuristic ? config_.rollout_greedy_prob : 0.0) * 4294967296.0);
+  const int stop_round =
+      heuristic && config_.rollout_rounds >= 0 ? s.round + config_.rollout_rounds : 1 << 30;
   while (s.phase != Phase::kGameOver) {
+    if (s.phase == Phase::kLifeCycle && s.round >= stop_round) return evaluate(s, cfg);
+    if (greedy_threshold && (next_random() >> 32) < greedy_threshold) {
+      apply_action(s, cfg, greedy_action(s, cfg, config_.evaluator, rng_, greedy_scratch_));
+      continue;
+    }
     legal_actions(s, cfg, actions_);
     Action a;
     if (s.phase == Phase::kSetup) {
@@ -130,6 +150,7 @@ void Mcts::rollout(State& s, const RulesConfig& cfg) {
     }
     apply_action(s, cfg, a);
   }
+  return terminal_rewards(s, cfg, config_);
 }
 
 Action Mcts::search(const State& root, const RulesConfig& cfg) {
@@ -170,9 +191,8 @@ Action Mcts::search(const State& root, const RulesConfig& cfg) {
       node = nodes_[node].first_child;  // first child is random after shuffling
       apply_action(s, cfg, nodes_[node].action);
       path_.push_back(node);
-      rollout(s, cfg);
     }
-    const Rewards r = terminal_rewards(s, cfg, config_);
+    const Rewards r = rollout(s, cfg);
     for (int n : path_) {
       Node& nd = nodes_[n];
       ++nd.visits;

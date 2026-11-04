@@ -4,4 +4,5 @@ __pycache__/
 *.pyc
 *.so
 .pytest_cache/
+results/
 compile_commands.json

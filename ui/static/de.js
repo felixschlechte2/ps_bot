@@ -35,7 +35,8 @@ const DE = {
 
   round: (r, total) => `Runde ${r} / ${total}`,
   revolution: (n, total) => `Umlauf ${n} / ${total}`,
-  sun: (p) => `Sonne: Position ${p + 1}`,
+  sun: (p) => `Sonne: Position ${p + 1} von 6`,
+  sunStart: "Start",
   firstPlayer: (name) => `Startspieler: ${name}`,
   onTurn: (name, seat) => `Am Zug: ${name} (${seat})`,
   botThinking: "Bot ist am Zug …",

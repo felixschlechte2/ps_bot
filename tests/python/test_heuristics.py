@@ -1,0 +1,96 @@
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+import heuristics  # noqa: E402
+from heuristics.definitions import HEURISTICS  # noqa: E402
+from tools import tournament  # noqa: E402
+from tools.bots import make_bot, ps_engine  # noqa: E402
+
+
+def play(spec_a: str, spec_b: str, seed: int = 1) -> ps_engine.Game:
+    bots = [make_bot(spec_a, seed), make_bot(spec_b, seed + 1)]
+    game = ps_engine.Game(2)
+    while game.phase != "game_over":
+        game.apply(bots[game.current_player].choose(game))
+    return game
+
+
+def test_all_defined_heuristics_load():
+    for name in HEURISTICS:
+        h = heuristics.get(name)
+        if h.is_linear:
+            assert len(h.start) == len(h.end) == len(ps_engine.FEATURE_NAMES)
+
+
+def test_weights_and_phase_pairs():
+    HEURISTICS["_test"] = {"tokens": 2.0, "light": (1.0, 0.0)}
+    try:
+        h = heuristics.get("_test")
+        i_tokens = heuristics.FEATURES.index("tokens")
+        i_light = heuristics.FEATURES.index("light")
+        assert h.start[i_tokens] == h.end[i_tokens] == 2.0
+        assert (h.start[i_light], h.end[i_light]) == (1.0, 0.0)
+    finally:
+        del HEURISTICS["_test"]
+
+
+def test_unknown_names_are_rejected():
+    with pytest.raises(ValueError):
+        heuristics.get("does_not_exist")
+    HEURISTICS["_bad"] = {"no_such_feature": 1.0}
+    try:
+        with pytest.raises(ValueError):
+            heuristics.get("_bad")
+    finally:
+        del HEURISTICS["_bad"]
+    with pytest.raises(ValueError):
+        make_bot("mcts:100:eval=example_function", 1)  # Python functions: greedy only
+    with pytest.raises(ValueError):
+        make_bot("nonsense", 1)
+
+
+@pytest.mark.parametrize("spec", [
+    "greedy:basic",
+    "greedy:example_function",
+    "mcts:100:eval=basic:rounds=0",
+    "mcts:100:eval=basic:rounds=2",
+    "mcts:50:eval=basic:greedy=0.3",
+])
+def test_bot_specs_play_full_games(spec):
+    game = play(spec, "random")
+    assert game.phase == "game_over"
+
+
+def test_pairwise_results():
+    g = {"seats": ["a", "b", "c"], "scores": [30, 20, 20], "winners": [0]}
+    assert sorted(tournament.pairwise(g)) == [("a", "b", 1.0), ("a", "c", 1.0), ("b", "c", 0.5)]
+    tie = {"seats": ["a", "b"], "scores": [25, 25], "winners": [1]}  # tie-break on pieces
+    assert tournament.pairwise(tie) == [("a", "b", 0.0)]
+    shared = {"seats": ["a", "b"], "scores": [25, 25], "winners": [0, 1]}
+    assert tournament.pairwise(shared) == [("a", "b", 0.5)]
+
+
+def test_elo_fit():
+    # b wins 75% against a: about +191 Elo (400 * log10(3)).
+    games = [{"seats": ["a", "b"], "scores": [0, 1], "winners": [1]}] * 300 + \
+            [{"seats": ["a", "b"], "scores": [1, 0], "winners": [0]}] * 100
+    elo = tournament.fit_elo(["a", "b"], games, "a", 1000)
+    assert elo["a"] == pytest.approx(1000)
+    assert elo["b"] == pytest.approx(1000 + 400 * 0.4771, abs=5)
+
+    # Ratings are consistent across three players: a < b < c.
+    games3 = games + [{"seats": ["b", "c"], "scores": [0, 1], "winners": [1]}] * 300 + \
+             [{"seats": ["b", "c"], "scores": [1, 0], "winners": [0]}] * 100
+    elo3 = tournament.fit_elo(["a", "b", "c"], games3, "a", 1000)
+    assert elo3["a"] < elo3["b"] < elo3["c"]
+
+
+def test_make_jobs_rotates_seats():
+    jobs = tournament.make_jobs(["x", "y", "z"], 2, 4, 1, 3)
+    assert len(jobs) == 3 * 4
+    xy = [j[0] for j in jobs if set(j[0]) == {"x", "y"}]
+    assert xy.count(["x", "y"]) == xy.count(["y", "x"]) == 2
