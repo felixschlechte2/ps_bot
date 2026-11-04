@@ -34,6 +34,7 @@
     <aside>
       <div id="players"></div>
       <div id="piles"></div>
+      <details open><summary id="lbl-analysis"></summary><div id="analysis"></div></details>
       <details open><summary id="lbl-log"></summary><ol id="log"></ol></details>
       <details><summary id="lbl-debug"></summary><pre id="debug"></pre></details>
     </aside>
@@ -50,6 +51,9 @@
       <div id="seats"></div>
       <label><span id="lbl-revolutions"></span>
         <select id="sel-revolutions"><option>3</option><option>4</option></select>
+      </label>
+      <label><span id="lbl-iterations"></span>
+        <input id="inp-iterations" type="number" min="10" max="200000" step="100" value="5000">
       </label>
       <label><input id="chk-restriction" type="checkbox"> <span id="lbl-restriction"></span></label>
       <menu>

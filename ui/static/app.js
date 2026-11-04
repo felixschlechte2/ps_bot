@@ -102,6 +102,7 @@ function render() {
   renderPlayers();
   renderPiles();
   renderLog();
+  renderAnalysis();
   $("debug").textContent = JSON.stringify(
     { ...state, cells: undefined, log: undefined, legal: state.legal.map((a) => a.id) }, null, 1);
   $("btn-undo").disabled = !state.can_undo;
@@ -319,29 +320,70 @@ function renderPiles() {
   }
 }
 
+// German description of an action; `size` is the size of the piece on the
+// action's cell before it happens (needed for grow).
+function describeAction(action, labels, size) {
+  const f = DE.logEntry[action.kind];
+  switch (action.kind) {
+    case "setup": case "harvest": return f(labels[action.args[0]]);
+    case "buy": return f(action.args[0]);
+    case "plant": return f(labels[action.args[0]], labels[action.args[1]]);
+    case "grow": return f(labels[action.args[0]], size);
+    default: return f();
+  }
+}
+
 function renderLog() {
   const list = $("log");
   list.replaceChildren();
   const labels = cellLabels(state.cells);
-  // Replay sizes to describe grow actions: the log only knows ids, so infer
-  // the size from how many grows happened on that cell since it was planted.
+  // Track piece sizes while replaying the log to describe grow actions.
   const sizes = {};
   for (const entry of state.log) {
-    const f = DE.logEntry[entry.kind];
-    let text;
+    const text = describeAction(entry, labels, sizes[entry.args[0]] ?? 0);
     switch (entry.kind) {
-      case "setup": text = f(labels[entry.args[0]]); sizes[entry.args[0]] = 1; break;
-      case "buy": text = f(entry.args[0]); break;
-      case "plant": text = f(labels[entry.args[0]], labels[entry.args[1]]); sizes[entry.args[1]] = 0; break;
-      case "grow": text = f(labels[entry.args[0]], sizes[entry.args[0]] ?? 0); sizes[entry.args[0]] = (sizes[entry.args[0]] ?? 0) + 1; break;
-      case "harvest": text = f(labels[entry.args[0]]); delete sizes[entry.args[0]]; break;
-      default: text = f();
+      case "setup": sizes[entry.args[0]] = 1; break;
+      case "plant": sizes[entry.args[1]] = 0; break;
+      case "grow": sizes[entry.args[0]] = (sizes[entry.args[0]] ?? 0) + 1; break;
+      case "harvest": delete sizes[entry.args[0]]; break;
     }
     const li = el("li", {}, `${DE.playerNames[entry.player]}: ${text}`);
     li.style.color = entry.kind === "end" ? "var(--muted)" : "";
     list.appendChild(li);
   }
   list.scrollTop = list.scrollHeight;
+}
+
+function renderAnalysis() {
+  const box = $("analysis");
+  box.replaceChildren();
+  const turn = state.last_bot_turn;
+  if (!turn) {
+    box.appendChild(el("div", { class: "hint" }, DE.botAnalysisEmpty));
+    return;
+  }
+  const name = DE.playerNames[turn.player];
+  const labels = cellLabels(state.cells);
+  // One block per decision of the bot's last turn; `size` is the piece size
+  // before that decision (sent by the server).
+  turn.decisions.forEach((d, i) => {
+    const chosen = d.top.find((c) => c.id === d.chosen.id) ?? d.top[0];
+    const block = el("div", { class: "decision" });
+    block.appendChild(el("div", { class: "chosen" },
+      `${i + 1}. ${describeAction(chosen, labels, chosen.size)}`));
+    if (d.iterations === 0 && d.top.length === 1) {
+      block.appendChild(el("div", { class: "hint" }, DE.onlyMove));
+    } else {
+      block.appendChild(el("div", { class: "hint" },
+        DE.botSearch(name, d.iterations, d.elapsed_ms, d.reused_visits)));
+      const list = el("ul");
+      for (const c of d.top.slice(0, 3)) {
+        list.appendChild(el("li", {}, DE.botCandidate(describeAction(c, labels, c.size), c.visits, c.value)));
+      }
+      block.appendChild(list);
+    }
+    box.appendChild(block);
+  });
 }
 
 // --- Interaction -------------------------------------------------------------
@@ -376,6 +418,7 @@ function openNewGameDialog() {
   $("sel-players").value = String(state.settings.num_players);
   $("sel-revolutions").value = String(state.settings.revolutions);
   $("chk-restriction").checked = state.settings.shadow_restriction;
+  $("inp-iterations").value = String(state.settings.mcts_iterations);
   renderSeatInputs(state.settings.seats);
   dlg.showModal();
 }
@@ -389,7 +432,7 @@ function renderSeatInputs(current) {
     const sel = el("select", { id: `seat-${i}` });
     for (const [value, name] of Object.entries(DE.seatNames)) {
       const opt = el("option", { value }, name);
-      if ((current?.[i] ?? (i === 0 ? "human" : "random")) === value) opt.selected = true;
+      if ((current?.[i] ?? (i === 0 ? "human" : "mcts")) === value) opt.selected = true;
       sel.appendChild(opt);
     }
     label.appendChild(sel);
@@ -405,6 +448,7 @@ function startNewGame() {
     num_players: n,
     revolutions: Number($("sel-revolutions").value),
     shadow_restriction: $("chk-restriction").checked,
+    mcts_iterations: Number($("inp-iterations").value),
     seats,
   });
 }
@@ -445,6 +489,8 @@ function initTexts() {
   $("lbl-players").textContent = DE.players;
   $("lbl-revolutions").textContent = DE.revolutions;
   $("lbl-restriction").textContent = DE.shadowRestriction;
+  $("lbl-iterations").textContent = DE.mctsIterations;
+  $("lbl-analysis").textContent = DE.botAnalysis;
   $("btn-cancel").textContent = DE.cancel;
   $("btn-start").textContent = DE.start;
 }

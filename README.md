@@ -10,6 +10,7 @@ A bot for the board game Photosynthesis (Photosynthese).
 - `reference/` — slow, readable Python implementation of the rules, used to
   cross-check the engine
 - `ui/` — local web UI (FastAPI server + static German frontend)
+- `tools/arena.py` — plays many games between bots and reports win rates
 - `tests/cpp/`, `tests/python/` — tests
 - `bench/` — benchmarks
 
@@ -40,13 +41,29 @@ invariants after every action.
 ./build/bench_random 2 100000   # players, games
 ```
 
+## Bots
+
+- **Random bot**: random legal actions.
+- **MCTS** (`engine/include/ps/mcts.hpp`): Monte Carlo Tree Search over single
+  actions, one value per player (max-n), random rollouts, tree reuse within a
+  turn. About 40k simulations/s on one core.
+
+Measure bots against each other (seats rotate, games run in parallel):
+
+```bash
+.venv/bin/python -m tools.arena random mcts:1000 --games 200
+.venv/bin/python -m tools.arena mcts:1000 mcts:5000 --games 200
+.venv/bin/python -m tools.arena mcts:1000 mcts:1000:exploration=0.5 --games 200
+```
+
 ## Web UI (German)
 
 ```bash
 .venv/bin/python -m ui.server    # then open http://localhost:8000
 ```
 
-Play against bots or let bots play each other (2–4 players), with undo,
+Play against the MCTS or random bot, or let bots play each other (2–4 players),
+with a bot analysis panel (candidate moves of the bot's last turn), undo,
 save/load of games as JSON, a shadow overlay and a debug panel. All UI text is
 in `ui/static/de.js`.
 

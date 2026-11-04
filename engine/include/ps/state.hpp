@@ -26,6 +26,8 @@ struct PlayerState {
   std::array<std::uint8_t, kNumSizes> on_player_board{};  // per column count
   std::array<std::uint8_t, kNumSizes> available{};
   std::uint16_t score = 0;  // sum of collected scoring tokens
+
+  bool operator==(const PlayerState&) const = default;
 };
 
 struct State {
@@ -41,6 +43,8 @@ struct State {
   std::uint8_t current_player = 0;
   std::uint8_t turns_done = 0;  // turns finished in the current round / setup
   Phase phase = Phase::kSetup;
+
+  bool operator==(const State&) const = default;
 };
 
 State new_game(const RulesConfig& cfg);

@@ -22,7 +22,8 @@ class NewGameRequest(BaseModel):
     num_players: int = 2
     revolutions: int = 3
     shadow_restriction: bool = False
-    seats: list[str] = ["human", "random"]
+    seats: list[str] = ["human", "mcts"]
+    mcts_iterations: int = 5000
 
 
 class ActionRequest(BaseModel):
