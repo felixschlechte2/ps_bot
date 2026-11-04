@@ -45,8 +45,11 @@ function toast(text) {
 
 // --- Helpers -----------------------------------------------------------------
 
+// The drawing is mirrored horizontally so that the sun (which follows DIRS)
+// moves clockwise as in the real game. Rules are unaffected: the board is
+// mirror-symmetric.
 function pixel(q, r) {
-  return [HEX * SQRT3 * (q + r / 2), HEX * 1.5 * r];
+  return [-HEX * SQRT3 * (q + r / 2), HEX * 1.5 * r];
 }
 
 function hexPoints(x, y, radius) {
@@ -58,13 +61,14 @@ function hexPoints(x, y, radius) {
   return pts.join(" ");
 }
 
-// Readable cell names: rows A..G from top to bottom, columns numbered from the left.
+// Readable cell names: rows A..G from top to bottom, columns numbered from the
+// left (on screen, i.e. by descending q because of the mirrored drawing).
 function cellLabels(cells) {
   const labels = {};
   const rows = {};
   for (const c of cells) (rows[c.r] ||= []).push(c);
   for (const r of Object.keys(rows).map(Number).sort((a, b) => a - b)) {
-    rows[r].sort((a, b) => a.q - b.q).forEach((c, i) => {
+    rows[r].sort((a, b) => b.q - a.q).forEach((c, i) => {
       labels[c.id] = String.fromCharCode(65 + r + 3) + (i + 1);
     });
   }
@@ -187,13 +191,29 @@ function renderBoard() {
   }
 }
 
-function drawSun(svg) {
-  // The sun stands opposite to the shadow direction.
-  const [dq, dr] = DIRS[state.sun];
+// Where the sun stands for a sun position: opposite to its shadow direction.
+function sunPoint(position, distance) {
+  const [dq, dr] = DIRS[position];
   const [dx, dy] = pixel(dq, dr);
   const len = Math.hypot(dx, dy);
-  const sx = -dx / len * HEX * 7.6;
-  const sy = -dy / len * HEX * 7.6;
+  return [-dx / len * distance, -dy / len * distance];
+}
+
+function drawSun(svg) {
+  // Track of all 6 sun positions; the start position is marked.
+  for (let p = 0; p < DIRS.length; p++) {
+    const [x, y] = sunPoint(p, HEX * 7.6);
+    const isStart = p === 0;
+    svg.appendChild(el("circle", {
+      cx: x, cy: y, r: isStart ? 9 : 6, class: isStart ? "sun-start" : "sun-track",
+    }));
+    if (isStart) {
+      const [lx, ly] = sunPoint(p, HEX * 8.75);
+      svg.appendChild(el("text", { x: lx, y: ly + 4, class: "sun-start-label", "text-anchor": "middle" },
+        DE.sunStart));
+    }
+  }
+  const [sx, sy] = sunPoint(state.sun, HEX * 7.6);
   const g = el("g");
   for (let i = 0; i < 8; i++) {
     const a = i * Math.PI / 4;

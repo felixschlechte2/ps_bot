@@ -1,9 +1,6 @@
 """Plays many games between bots and reports win rates.
 
-Bot specs:
-    random                       random legal actions (biased against ending turns)
-    mcts:5000                    MCTS with 5000 iterations per action
-    mcts:5000:exploration=0.7    extra MctsConfig fields as key=value
+Bot specs: see tools/bots.py (random, greedy:<heuristic>, mcts:<iterations>[:...]).
 
 Examples (from the repository root):
     .venv/bin/python -m tools.arena random mcts:1000 --games 200
@@ -19,62 +16,12 @@ import argparse
 import math
 import multiprocessing as mp
 import os
-import random
 import sys
 import time
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.environ.get("PS_BUILD_DIR", os.path.join(ROOT, "build")))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import ps_engine  # noqa: E402
-
-
-class RandomBot:
-    def __init__(self, seed: int, end_turn_weight: float = 0.3):
-        self.rng = random.Random(seed)
-        self.end_turn_weight = end_turn_weight
-
-    def choose(self, game: ps_engine.Game) -> int:
-        actions = game.legal_actions()
-        others = [a for a in actions if ps_engine.describe_action(a) != ("end",)]
-        if others and self.rng.random() > self.end_turn_weight:
-            return self.rng.choice(others)
-        return self.rng.choice(actions)
-
-
-class MctsBot:
-    def __init__(self, seed: int, **kwargs):
-        self.mcts = ps_engine.Mcts(seed=seed, **kwargs)
-
-    def choose(self, game: ps_engine.Game) -> int:
-        return self.mcts.search(game)
-
-
-def parse_value(text: str):
-    for cast in (int, float):
-        try:
-            return cast(text)
-        except ValueError:
-            pass
-    if text.lower() in ("true", "false"):
-        return text.lower() == "true"
-    return text
-
-
-def make_bot(spec: str, seed: int):
-    name, *parts = spec.split(":")
-    if name == "random":
-        return RandomBot(seed)
-    if name == "mcts":
-        kwargs = {}
-        for part in parts:
-            if "=" in part:
-                key, value = part.split("=", 1)
-                kwargs[key] = parse_value(value)
-            else:
-                kwargs["iterations"] = int(part)
-        return MctsBot(seed, **kwargs)
-    raise ValueError(f"unknown bot spec: {spec}")
+from tools.bots import make_bot, ps_engine  # noqa: E402
 
 
 def play_game(args) -> dict:
