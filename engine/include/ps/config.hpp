@@ -1,6 +1,5 @@
 // Rule parameters of Photosynthesis. See docs/RULES.md for the specification.
-// Values marked [ASSUMPTION] are not printed in the rulebook and still need to be
-// verified against the physical game components.
+// Values marked [ASSUMPTION] are not confirmed by the rulebook or the components yet.
 #pragma once
 
 #include <array>
@@ -22,13 +21,13 @@ struct RulesConfig {
   int num_players = 2;
   int revolutions = 3;               // 4 in the advanced variant
   bool shadow_restriction = false;   // advanced variant: no plant/grow in shadow
-  int light_cap = 20;                // [ASSUMPTION]
+  int light_cap = 20;
   int harvest_cost = 4;
   int plant_cost = 1;
   std::array<int, kNumSizes - 1> grow_cost = {1, 2, 3};  // to small, medium, large
 
   // Player board column per size; prices from cheapest (bottom) to most
-  // expensive (top). [ASSUMPTION]
+  // expensive (top). Confirmed from the player board.
   std::array<int, kNumSizes> column_capacity = {4, 4, 3, 2};
   std::array<std::array<int, kMaxColumnCapacity>, kNumSizes> prices = {{
       {1, 1, 2, 2},
@@ -51,7 +50,9 @@ struct RulesConfig {
       {22, 21, 20, 0, 0, 0, 0, 0, 0},
   }};
 
-  int light_points_per_victory_point = 3;
+  // End scoring of leftover light: 1 point per started row of the light
+  // track. Rows are {0,1,2}, {3,4,5}, ..., {18,19,20}; 0 light scores nothing.
+  int light_track_row_length = 3;
 
   int num_rounds() const { return revolutions * kNumSunPositions; }
 };

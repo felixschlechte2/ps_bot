@@ -172,7 +172,8 @@ const char* check_invariants(const State& s, const RulesConfig& cfg) {
 
 int final_score(const State& s, const RulesConfig& cfg, int player) {
   const PlayerState& p = s.players[player];
-  return p.score + p.light / cfg.light_points_per_victory_point;
+  const int light_points = p.light == 0 ? 0 : p.light / cfg.light_track_row_length + 1;
+  return p.score + light_points;
 }
 
 int pieces_on_board(const State& s, int player) {

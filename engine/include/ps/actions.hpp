@@ -48,7 +48,7 @@ void legal_actions(const State& s, const RulesConfig& cfg, ActionList& out);
 // Applies a legal action (not validated in release builds).
 void apply_action(State& s, const RulesConfig& cfg, Action a);
 
-// Final score: tokens + light / light_points_per_victory_point.
+// Final score: tokens + 1 point per started row of the light track.
 int final_score(const State& s, const RulesConfig& cfg, int player);
 
 // Number of seeds and trees the player has on the main board.

@@ -214,13 +214,24 @@ void test_round_flow_and_game_end() {
   CHECK_EQ(legal(s, cfg).size, 0);
 }
 
+void test_light_end_scoring() {
+  const RulesConfig cfg = default_config(2);
+  State s = new_game(cfg);
+  const int light[] = {0, 1, 2, 3, 5, 6, 17, 18, 20};
+  const int points[] = {0, 1, 1, 2, 2, 3, 6, 7, 7};
+  for (int i = 0; i < 9; ++i) {
+    s.players[0].light = static_cast<std::uint8_t>(light[i]);
+    CHECK_EQ(final_score(s, cfg, 0), points[i]);
+  }
+}
+
 void test_winners_and_tie_break() {
   const RulesConfig cfg = default_config(3);
   State s = new_game(cfg);
   s.phase = Phase::kGameOver;
   s.players[0].score = 30;
   s.players[1].score = 28;
-  s.players[1].light = 7;  // 28 + 2 = 30
+  s.players[1].light = 5;  // 28 + 2 (second row of the light track) = 30
   s.players[2].score = 10;
   CHECK_EQ(final_score(s, cfg, 1), 30);
   CHECK_EQ(winners_mask(s, cfg), 0b011);  // tie, same pieces: shared win
@@ -241,6 +252,7 @@ int main() {
   test_two_player_center_uses_three_leaf_pile();
   test_shadow_restriction();
   test_round_flow_and_game_end();
+  test_light_end_scoring();
   test_winners_and_tie_break();
   return TEST_MAIN_RESULT();
 }
