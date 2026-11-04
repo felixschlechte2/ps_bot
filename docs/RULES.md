@@ -1,11 +1,12 @@
 # Photosynthesis — rules specification
 
 This file is the single source of truth for the engine. It follows the official
-rulebook (Blue Orange, UK edition:
-https://blueorangegames.eu/wp-content/uploads/2019/01/PHOTOSYNTHESIS_rules_UK.pdf).
-Values the rulebook does not print (they only appear on the physical components)
-are marked **[ASSUMPTION]** and still need to be checked against a real copy of
-the game. All of them live in `RulesConfig` (`engine/include/ps/config.hpp`).
+rulebook (German edition by Blue Orange, 2018; UK edition:
+https://blueorangegames.eu/wp-content/uploads/2019/01/PHOTOSYNTHESIS_rules_UK.pdf)
+and the printed player board. Where the German and English editions differ, the
+German edition and the components win. Values not yet confirmed are marked
+**[ASSUMPTION]**. All parameters live in `RulesConfig`
+(`engine/include/ps/config.hpp`).
 
 ## 1. Board
 
@@ -43,8 +44,8 @@ Starting distribution per player:
 | Medium | 3 | 1 | 4 |
 | Large | 2 | 0 | 2 |
 
-Player board prices, listed from cheapest (bottom) to most expensive (top)
-**[ASSUMPTION]**:
+Player board prices, listed from cheapest (bottom) to most expensive (top),
+as printed on the player board:
 
 | Kind | Prices |
 |---|---|
@@ -62,7 +63,9 @@ the next purchase costs `prices[capacity - n]`.
 ## 3. Light points
 
 - Each player has a light point track starting at 0.
-- Maximum 20 light points; any excess is lost **[ASSUMPTION]**.
+- Maximum 20 light points (end of the track); any excess is lost.
+- The track is printed in 7 rows of 3: `{0,1,2}`, `{3,4,5}`, ..., `{18,19,20}`,
+  each row labeled with 1..7 points (used for end scoring, see §8).
 
 ## 4. Setup
 
@@ -103,7 +106,7 @@ the next purchase costs `prices[capacity - n]`.
 **Space lock:** during one turn, a player may perform at most one action that
 involves a given space. Every action that involves a space locks it until the
 end of that turn. Planting involves two spaces (source tree and target), both
-get locked **[ASSUMPTION: any action locks its spaces]**. Consequences:
+get locked (German rules: every space may only be affected once per turn). Consequences:
 - a tree can plant at most one seed per turn,
 - a tree cannot grow and then plant (or plant and then grow),
 - a seed planted this turn cannot grow this turn,
@@ -112,7 +115,7 @@ get locked **[ASSUMPTION: any action locks its spaces]**. Consequences:
 | Action | Cost | Conditions | Effect |
 |---|---|---|---|
 | **Buy** (kind k) | price of the cheapest piece of k on the player board | at least one piece of k on the player board | piece moves to available area. Involves no space. |
-| **Plant** (src → dst) | 1 | own tree (size ≥ 1) on `src`; `dst` empty **[ASSUMPTION]**; `1 <= dist(src, dst) <= size(src)` (pieces in between do not matter **[ASSUMPTION]**); a seed in the available area; `src`, `dst` not locked | seed from available area placed on `dst` |
+| **Plant** (src → dst) | 1 | own tree (size ≥ 1) on `src`; `dst` empty; `1 <= dist(src, dst) <= size(src)` (a radius, so pieces in between do not matter); a seed in the available area; `src`, `dst` not locked | seed from available area placed on `dst` |
 | **Grow** (space) | seed→small 1, small→medium 2, medium→large 3 | own piece of size < 3 on the space; next size in the available area; space not locked | piece replaced by next size; old piece returns to the player board (or the box if its column is full) |
 | **Harvest** (space) | 4 | own large tree on the space; space not locked | tree returns to the player board (or the box); player takes the top scoring token of the pile matching the space's leaves |
 
@@ -128,14 +131,18 @@ Piles by leaves, top to bottom **[ASSUMPTION]**:
 | 1 | 14, 14, 13, 13, 13, 12, 12, 12, 12 |
 
 - If the matching pile is empty, take the top token of the next pile with fewer
-  leaves, and so on. If all of those are empty, the harvest still happens but
-  yields no token **[ASSUMPTION]**.
+  leaves, and so on. If all of those are empty, the harvest still happens and
+  yields a bonus of 1 point instead of a token (not covered by the rules;
+  project decision, `empty_pile_bonus`).
 - **2 players:** the 4-leaf pile is not used (it starts empty), so harvesting
   in the center takes from the 3-leaf pile — this follows from the rule above.
 
 ## 8. End of game
 
-- Score = sum of scoring tokens + `floor(light points / 3)`.
+- Score = sum of scoring tokens + 1 point per *started* row of the light track
+  (German rules and player board): `0` if light is 0, else `light / 3 + 1`
+  (integer division). Example: 2 light → 1 point, 3 → 2, 20 → 7.
+  (The English rules say `floor(light / 3)`; we follow the German edition.)
 - Highest score wins. Tie-break: most seeds and trees on the main board. If still
   tied, the tied players share the win.
 
@@ -145,4 +152,5 @@ Piles by leaves, top to bottom **[ASSUMPTION]**:
 - **Shadow restriction**: a player cannot plant a seed on, or grow a piece on, a
   space that is shadowed. With the current sun position, a seed (size 0) counts
   as shadowed if the shadow height is ≥ 1; a tree of size `h` if the shadow
-  height is ≥ `h` **[ASSUMPTION: same definition as for light]**.
+  height is ≥ `h` — the same definition as for light (decided for this project;
+  the rulebook wording is ambiguous).

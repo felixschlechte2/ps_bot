@@ -59,7 +59,8 @@ class Config:
         (19, 18, 18, 17, 17),
         (22, 21, 20),
     )
-    light_per_point: int = 3
+    light_row_length: int = 3  # light track rows {0,1,2}, {3,4,5}, ...
+    empty_pile_bonus: int = 1  # harvest with all matching/lower piles empty
 
     @staticmethod
     def default(num_players: int) -> "Config":
@@ -199,7 +200,7 @@ def _take_token(s: State, cell: int) -> int:
     pile = leaves(cell) - 1
     while pile >= 0 and not s.piles[pile]:
         pile -= 1
-    return s.piles[pile].pop(0) if pile >= 0 else 0
+    return s.piles[pile].pop(0) if pile >= 0 else s.cfg.empty_pile_bonus
 
 
 def apply_action(s: State, action: tuple) -> None:
@@ -265,7 +266,11 @@ def apply_action(s: State, action: tuple) -> None:
 
 
 def final_scores(s: State) -> list[int]:
-    return [p.score + p.light // s.cfg.light_per_point for p in s.players]
+    def light_points(light: int) -> int:
+        """1 point per started row of the light track; 0 light scores nothing."""
+        return 0 if light == 0 else light // s.cfg.light_row_length + 1
+
+    return [p.score + light_points(p.light) for p in s.players]
 
 
 def winners(s: State) -> list[int]:
