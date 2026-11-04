@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Photosynthese</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1 id="title"></h1>
+    <div class="controls">
+      <button id="btn-new"></button>
+      <button id="btn-undo"></button>
+      <button id="btn-save"></button>
+      <label class="file-button"><span id="lbl-load"></span>
+        <input id="file-load" type="file" accept="application/json" hidden>
+      </label>
+      <label><input id="chk-shadows" type="checkbox" checked> <span id="lbl-shadows"></span></label>
+      <label><input id="chk-auto" type="checkbox" checked> <span id="lbl-auto"></span></label>
+      <label><span id="lbl-speed"></span>
+        <input id="rng-speed" type="range" min="0" max="1500" step="50" value="400">
+      </label>
+      <button id="btn-bot"></button>
+    </div>
+  </header>
+
+  <main>
+    <section class="board-area">
+      <div id="status"></div>
+      <svg id="board" role="img"></svg>
+      <div id="actions"></div>
+    </section>
+    <aside>
+      <div id="players"></div>
+      <div id="piles"></div>
+      <details open><summary id="lbl-log"></summary><ol id="log"></ol></details>
+      <details><summary id="lbl-debug"></summary><pre id="debug"></pre></details>
+    </aside>
+  </main>
+
+  <dialog id="dlg-new">
+    <form method="dialog" id="form-new">
+      <h2 id="dlg-title"></h2>
+      <label><span id="lbl-players"></span>
+        <select id="sel-players">
+          <option>2</option><option>3</option><option>4</option>
+        </select>
+      </label>
+      <div id="seats"></div>
+      <label><span id="lbl-revolutions"></span>
+        <select id="sel-revolutions"><option>3</option><option>4</option></select>
+      </label>
+      <label><input id="chk-restriction" type="checkbox"> <span id="lbl-restriction"></span></label>
+      <menu>
+        <button value="cancel" id="btn-cancel" formnovalidate></button>
+        <button value="ok" id="btn-start"></button>
+      </menu>
+    </form>
+  </dialog>
+
+  <div id="toast" hidden></div>
+
+  <script src="/static/de.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

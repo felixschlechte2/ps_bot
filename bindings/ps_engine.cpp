@@ -6,6 +6,7 @@
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
+#include <array>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -92,6 +93,39 @@ struct Game {
     return out;
   }
 
+  std::vector<int> shadow_heights() const {
+    std::array<std::uint8_t, kNumCells> shadow;
+    compute_shadow_heights(state, state.sun, shadow);
+    return {shadow.begin(), shadow.end()};
+  }
+
+  std::optional<int> buy_price(int p, int size) const {
+    if (p < 0 || p >= cfg.num_players || size < 0 || size >= kNumSizes)
+      throw std::out_of_range("player or size");
+    if (state.players[p].on_player_board[size] == 0) return std::nullopt;
+    return ps::buy_price(state, cfg, p, size);
+  }
+
+  // Rule constants the UI needs to draw player boards and token piles.
+  nb::dict rules() const {
+    nb::dict d;
+    d["num_players"] = cfg.num_players;
+    d["num_rounds"] = cfg.num_rounds();
+    d["shadow_restriction"] = cfg.shadow_restriction;
+    d["light_cap"] = cfg.light_cap;
+    d["plant_cost"] = cfg.plant_cost;
+    d["harvest_cost"] = cfg.harvest_cost;
+    d["grow_cost"] = std::vector<int>(cfg.grow_cost.begin(), cfg.grow_cost.end());
+    std::vector<std::vector<int>> prices, piles;
+    for (int k = 0; k < kNumSizes; ++k)
+      prices.emplace_back(cfg.prices[k].begin(), cfg.prices[k].begin() + cfg.column_capacity[k]);
+    for (int i = 0; i < kNumLeafTypes; ++i)
+      piles.emplace_back(cfg.piles[i].begin(), cfg.piles[i].begin() + cfg.pile_size[i]);
+    d["prices"] = prices;
+    d["piles"] = piles;
+    return d;
+  }
+
   std::vector<int> winners() const {
     const int mask = winners_mask(state, cfg);
     std::vector<int> out;
@@ -135,6 +169,9 @@ NB_MODULE(ps_engine, m) {
       .def("player", &Game::player)
       .def("final_scores", &Game::final_scores)
       .def("winners", &Game::winners)
+      .def("shadow_heights", &Game::shadow_heights)
+      .def("buy_price", &Game::buy_price)
+      .def("rules", &Game::rules)
       .def_prop_ro("phase", &Game::phase)
       .def_prop_ro("num_players", [](const Game& g) { return g.cfg.num_players; })
       .def_prop_ro("current_player", [](const Game& g) { return g.state.current_player; })
