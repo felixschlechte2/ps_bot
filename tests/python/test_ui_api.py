@@ -1,0 +1,98 @@
+import os
+import sys
+
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+from ui.server import create_app  # noqa: E402
+from ui.session import Session, Settings  # noqa: E402
+
+
+@pytest.fixture
+def client():
+    return TestClient(create_app(Session(seed=0)))
+
+
+def new_game(client, seats, **kwargs):
+    res = client.post("/api/new", json={"num_players": len(seats), "seats": seats, **kwargs})
+    assert res.status_code == 200
+    return res.json()
+
+
+def test_index_and_static_files(client):
+    assert client.get("/").status_code == 200
+    for name in ("app.js", "de.js", "style.css"):
+        assert client.get(f"/static/{name}").status_code == 200
+
+
+def test_state_shape(client):
+    s = new_game(client, ["human", "random", "random"])
+    assert s["phase"] == "setup"
+    assert len(s["cells"]) == 37
+    assert len(s["players"]) == 3
+    assert all(a["kind"] == "setup" for a in s["legal"])
+    assert sum(c["leaves"] == 1 for c in s["cells"]) == 18
+    assert s["current_seat"] == "human"
+    assert not s["can_undo"]
+
+
+def test_human_action_and_illegal_action(client):
+    s = new_game(client, ["human", "human"])
+    first = s["legal"][0]
+    s = client.post("/api/action", json={"action": first["id"]}).json()
+    assert s["log"][0]["kind"] == "setup"
+    assert s["current_player"] == 1
+
+    occupied = first["id"]  # the same space is no longer free
+    res = client.post("/api/action", json={"action": occupied})
+    assert res.status_code == 400
+
+
+def test_bot_step_only_on_bot_turn(client):
+    new_game(client, ["human", "random"])
+    assert client.post("/api/bot_step").status_code == 400
+
+
+def test_full_bot_game_and_undo_to_human(client):
+    s = new_game(client, ["random", "random"])
+    while s["phase"] != "game_over":
+        s = client.post("/api/bot_step").json()
+    assert s["winners"]
+    assert all(p["final_score"] >= p["score"] for p in s["players"])
+
+    n = len(s["log"])
+    s = client.post("/api/undo", json={"to_human": True}).json()
+    assert len(s["log"]) == n - 1  # no human seat: undo one action
+
+
+def test_undo_returns_decision_to_human(client):
+    s = new_game(client, ["human", "random"])
+    s = client.post("/api/action", json={"action": s["legal"][0]["id"]}).json()
+    s = client.post("/api/bot_step").json()  # bot places its first tree
+    assert len(s["log"]) == 2
+    s = client.post("/api/undo", json={"to_human": True}).json()
+    assert len(s["log"]) == 0
+    assert s["current_seat"] == "human"
+
+
+def test_save_and_load_roundtrip(client):
+    s = new_game(client, ["random", "random", "random", "random"], revolutions=4,
+                 shadow_restriction=True)
+    for _ in range(60):
+        s = client.post("/api/bot_step").json()
+    saved = client.get("/api/save").json()
+    assert saved["settings"]["revolutions"] == 4
+
+    other = TestClient(create_app(Session(Settings())))
+    loaded = other.post("/api/load", json=saved).json()
+    for key in ("cells", "players", "piles", "round", "sun", "legal", "log"):
+        assert loaded[key] == s[key], key
+
+
+def test_invalid_settings_rejected(client):
+    res = client.post("/api/new", json={"num_players": 2, "seats": ["human"]})
+    assert res.status_code == 400
+    res = client.post("/api/new", json={"num_players": 5, "seats": ["human"] * 5})
+    assert res.status_code == 400

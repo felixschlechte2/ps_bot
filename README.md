@@ -9,6 +9,7 @@ A bot for the board game Photosynthesis (Photosynthese).
 - `bindings/` — Python bindings (module `ps_engine`, built with nanobind)
 - `reference/` — slow, readable Python implementation of the rules, used to
   cross-check the engine
+- `ui/` — local web UI (FastAPI server + static German frontend)
 - `tests/cpp/`, `tests/python/` — tests
 - `bench/` — benchmarks
 
@@ -38,6 +39,16 @@ invariants after every action.
 ```bash
 ./build/bench_random 2 100000   # players, games
 ```
+
+## Web UI (German)
+
+```bash
+.venv/bin/python -m ui.server    # then open http://localhost:8000
+```
+
+Play against bots or let bots play each other (2–4 players), with undo,
+save/load of games as JSON, a shadow overlay and a debug panel. All UI text is
+in `ui/static/de.js`.
 
 ## Python usage
 

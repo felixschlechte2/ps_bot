@@ -1,0 +1,468 @@
+// Frontend for the local Photosynthesis server. All text comes from DE (de.js).
+"use strict";
+
+const HEX = 34;  // hex radius in SVG units
+const SQRT3 = Math.sqrt(3);
+// Must match kDirs in engine/include/ps/board.hpp (shadow direction per sun position).
+const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+let state = null;
+let selected = null;  // selected cell id
+let botTimer = null;
+
+const $ = (id) => document.getElementById(id);
+
+// --- Server ------------------------------------------------------------------
+
+async function api(path, body) {
+  const options = body === undefined
+    ? {}
+    : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const res = await fetch(path, options);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || res.statusText);
+  return data;
+}
+
+async function update(path, body) {
+  try {
+    state = await api(path, body);
+    selected = null;
+    render();
+  } catch (e) {
+    toast(`${DE.error}: ${e.message}`);
+  }
+}
+
+function toast(text) {
+  const t = $("toast");
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.hidden = true; }, 3500);
+}
+
+// --- Helpers -----------------------------------------------------------------
+
+function pixel(q, r) {
+  return [HEX * SQRT3 * (q + r / 2), HEX * 1.5 * r];
+}
+
+function hexPoints(x, y, radius) {
+  const pts = [];
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI / 180 * (60 * i - 30);
+    pts.push(`${(x + radius * Math.cos(a)).toFixed(1)},${(y + radius * Math.sin(a)).toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+// Readable cell names: rows A..G from top to bottom, columns numbered from the left.
+function cellLabels(cells) {
+  const labels = {};
+  const rows = {};
+  for (const c of cells) (rows[c.r] ||= []).push(c);
+  for (const r of Object.keys(rows).map(Number).sort((a, b) => a - b)) {
+    rows[r].sort((a, b) => a.q - b.q).forEach((c, i) => {
+      labels[c.id] = String.fromCharCode(65 + r + 3) + (i + 1);
+    });
+  }
+  return labels;
+}
+
+function el(tag, attrs = {}, text) {
+  const ns = ["svg", "polygon", "circle", "text", "g", "line", "path"].includes(tag) ? SVG_NS : null;
+  const node = ns ? document.createElementNS(ns, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function playerColor(p) {
+  return `var(--p${p})`;
+}
+
+function isHumanTurn() {
+  return state.current_seat === "human";
+}
+
+function legalFrom(cellId) {
+  return state.legal.filter((a) =>
+    (a.kind === "plant" && a.args[0] === cellId) ||
+    ((a.kind === "grow" || a.kind === "harvest") && a.args[0] === cellId));
+}
+
+// --- Rendering ---------------------------------------------------------------
+
+function render() {
+  renderStatus();
+  renderBoard();
+  renderActions();
+  renderPlayers();
+  renderPiles();
+  renderLog();
+  $("debug").textContent = JSON.stringify(
+    { ...state, cells: undefined, log: undefined, legal: state.legal.map((a) => a.id) }, null, 1);
+  $("btn-undo").disabled = !state.can_undo;
+  $("btn-bot").disabled = !(state.current_seat && state.current_seat !== "human");
+  scheduleBot();
+}
+
+function renderStatus() {
+  const s = $("status");
+  s.replaceChildren();
+  const total = state.rules.num_rounds;
+  const add = (text, cls) => s.appendChild(el("span", cls ? { class: cls } : {}, text));
+  if (state.phase === "game_over") {
+    const names = state.winners.map((p) => DE.playerNames[p]).join(", ");
+    add(DE.winner(names), "over");
+    state.players.forEach((p, i) => add(DE.scoreLine(DE.playerNames[i], p.final_score)));
+    return;
+  }
+  if (state.phase === "setup") {
+    add(DE.phase.setup);
+  } else {
+    add(DE.round(state.round + 1, total));
+    add(DE.revolution(Math.floor(state.round / 6) + 1, total / 6));
+    add(DE.sun(state.sun));
+    add(DE.firstPlayer(DE.playerNames[state.first_player]));
+  }
+  const p = state.current_player;
+  add(DE.onTurn(DE.playerNames[p], DE.seatNames[state.current_seat]), "turn");
+}
+
+function renderBoard() {
+  const svg = $("board");
+  svg.replaceChildren();
+  const extent = HEX * 9.2;
+  svg.setAttribute("viewBox", `${-extent} ${-extent} ${2 * extent} ${2 * extent}`);
+
+  const labels = cellLabels(state.cells);
+  const showShadows = $("chk-shadows").checked;
+  const human = isHumanTurn();
+  const targets = new Set();
+  const clickable = new Set();
+  if (human && state.phase === "setup") {
+    state.legal.forEach((a) => { targets.add(a.args[0]); clickable.add(a.args[0]); });
+  } else if (human && state.phase === "life_cycle") {
+    state.legal.forEach((a) => { if (a.kind !== "buy" && a.kind !== "end") clickable.add(a.args[0]); });
+    if (selected !== null) {
+      legalFrom(selected).filter((a) => a.kind === "plant").forEach((a) => {
+        targets.add(a.args[1]);
+        clickable.add(a.args[1]);
+      });
+    }
+  }
+
+  drawSun(svg);
+
+  for (const c of state.cells) {
+    const [x, y] = pixel(c.q, c.r);
+    const classes = ["cell"];
+    if (clickable.has(c.id)) classes.push("clickable");
+    if (targets.has(c.id)) classes.push("target");
+    if (c.id === selected) classes.push("selected");
+    if (c.locked) classes.push("locked");
+    const hex = el("polygon", {
+      points: hexPoints(x, y, HEX - 1),
+      class: classes.join(" "),
+      fill: `var(--soil-${c.leaves})`,
+    });
+    hex.addEventListener("click", () => onCellClick(c));
+    svg.appendChild(hex);
+
+    if (showShadows && c.shadow > 0) {
+      svg.appendChild(el("polygon", {
+        points: hexPoints(x, y, HEX - 2),
+        class: "shade",
+        fill: `rgba(20, 30, 40, ${0.14 + 0.12 * c.shadow})`,
+      }));
+      svg.appendChild(el("text", { x: x + HEX * 0.42, y: y - HEX * 0.38, class: "shadow-num", "text-anchor": "middle" },
+        String(c.shadow)));
+    }
+    svg.appendChild(el("text", { x, y: y + HEX * 0.72, class: "label", "text-anchor": "middle" }, labels[c.id]));
+    if (c.piece) drawPiece(svg, x, y, c.piece);
+  }
+}
+
+function drawSun(svg) {
+  // The sun stands opposite to the shadow direction.
+  const [dq, dr] = DIRS[state.sun];
+  const [dx, dy] = pixel(dq, dr);
+  const len = Math.hypot(dx, dy);
+  const sx = -dx / len * HEX * 7.6;
+  const sy = -dy / len * HEX * 7.6;
+  const g = el("g");
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    g.appendChild(el("line", {
+      x1: sx + Math.cos(a) * 18, y1: sy + Math.sin(a) * 18,
+      x2: sx + Math.cos(a) * 28, y2: sy + Math.sin(a) * 28, class: "sun-ray",
+    }));
+  }
+  g.appendChild(el("circle", { cx: sx, cy: sy, r: 15, class: "sun" }));
+  svg.appendChild(g);
+}
+
+function drawPiece(svg, x, y, piece) {
+  const fill = playerColor(piece.owner);
+  if (piece.size === 0) {
+    svg.appendChild(el("circle", { cx: x, cy: y - 2, r: 6, class: "piece", fill }));
+    return;
+  }
+  // Trees as triangles growing with their size.
+  const h = [0, 16, 24, 32][piece.size];
+  const w = [0, 12, 17, 22][piece.size];
+  const top = y - h / 2 - 3;
+  svg.appendChild(el("polygon", {
+    points: `${x},${top} ${x - w / 2},${top + h} ${x + w / 2},${top + h}`,
+    class: "piece",
+    fill,
+  }));
+}
+
+function renderActions() {
+  const box = $("actions");
+  box.replaceChildren();
+  if (state.phase === "game_over") return;
+  if (!isHumanTurn()) {
+    box.appendChild(el("span", { class: "hint" }, DE.botThinking));
+    return;
+  }
+  if (state.phase === "setup") return;
+
+  if (selected !== null) {
+    const labels = cellLabels(state.cells);
+    const piece = state.cells[selected].piece;
+    box.appendChild(el("span", {}, DE.selected(labels[selected], DE.sizeNames[piece.size])));
+    for (const a of legalFrom(selected)) {
+      if (a.kind === "grow") {
+        const b = el("button", {}, DE.grow(state.rules.grow_cost[piece.size]));
+        b.onclick = () => update("/api/action", { action: a.id });
+        box.appendChild(b);
+      } else if (a.kind === "harvest") {
+        const b = el("button", {}, DE.harvest(state.rules.harvest_cost));
+        b.onclick = () => update("/api/action", { action: a.id });
+        box.appendChild(b);
+      }
+    }
+    if (legalFrom(selected).some((a) => a.kind === "plant")) {
+      box.appendChild(el("span", { class: "hint" }, DE.plantHint));
+    }
+  } else {
+    box.appendChild(el("span", { class: "hint" }, DE.yourTurnHint));
+  }
+  const end = state.legal.find((a) => a.kind === "end");
+  if (end) {
+    const b = el("button", { class: "primary" }, DE.endTurn);
+    b.onclick = () => update("/api/action", { action: end.id });
+    box.appendChild(b);
+  }
+}
+
+function renderPlayers() {
+  const box = $("players");
+  box.replaceChildren();
+  state.players.forEach((p, i) => {
+    const div = el("div", { class: "player" + (i === state.current_player ? " current" : "") });
+    div.style.setProperty("--pc", playerColor(i));
+    const h = el("h3", {}, DE.playerNames[i]);
+    h.appendChild(el("span", { class: "meta" }, DE.seatNames[p.seat]));
+    div.appendChild(h);
+
+    div.appendChild(el("div", {}, `${DE.light}: ${p.light} / ${state.rules.light_cap}`));
+    const bar = el("div", { class: "light-bar" });
+    const fill = el("div");
+    fill.style.width = `${100 * p.light / state.rules.light_cap}%`;
+    bar.appendChild(fill);
+    div.appendChild(bar);
+
+    const cols = el("div", { class: "columns" });
+    for (let k = 0; k < 4; k++) {
+      const col = el("div", { class: "column" });
+      col.appendChild(el("div", {}, DE.sizeNamesPlural[k]));
+      const prices = state.rules.prices[k];
+      const slots = el("div", { class: "slots" });
+      // Occupied slots are always the most expensive ones (bought bottom-up).
+      prices.forEach((price, idx) => {
+        const filled = idx >= prices.length - p.on_player_board[k];
+        slots.appendChild(el("div", { class: "slot" + (filled ? " filled" : "") }, String(price)));
+      });
+      col.appendChild(el("div", { class: "meta" }, DE.playerBoard));
+      col.appendChild(slots);
+      col.appendChild(el("div", { class: "avail" }, `${DE.available}: ${p.available[k]}`));
+      const buy = state.legal.find((a) => a.kind === "buy" && a.args[0] === k);
+      if (i === state.current_player && isHumanTurn() && state.phase === "life_cycle" && p.buy_prices[k] !== null) {
+        const b = el("button", {}, DE.buy(DE.sizeNames[k], p.buy_prices[k]));
+        b.disabled = !buy;
+        if (buy) b.onclick = () => update("/api/action", { action: buy.id });
+        col.appendChild(b);
+      }
+      cols.appendChild(col);
+    }
+    div.appendChild(cols);
+    div.appendChild(el("div", { class: "scoreline" },
+      `${DE.tokens}: ${p.score} · ${DE.endScore}: ${p.final_score}`));
+    box.appendChild(div);
+  });
+}
+
+function renderPiles() {
+  const box = $("piles");
+  box.replaceChildren(el("h3", {}, DE.piles));
+  for (const pile of [...state.piles].reverse()) {
+    const row = el("div", { class: "pile" });
+    row.appendChild(el("span", {}, DE.leaves(pile.leaves)));
+    row.appendChild(el("span", {}, pile.remaining.length ? pile.remaining.join(", ") : DE.empty));
+    box.appendChild(row);
+  }
+}
+
+function renderLog() {
+  const list = $("log");
+  list.replaceChildren();
+  const labels = cellLabels(state.cells);
+  // Replay sizes to describe grow actions: the log only knows ids, so infer
+  // the size from how many grows happened on that cell since it was planted.
+  const sizes = {};
+  for (const entry of state.log) {
+    const f = DE.logEntry[entry.kind];
+    let text;
+    switch (entry.kind) {
+      case "setup": text = f(labels[entry.args[0]]); sizes[entry.args[0]] = 1; break;
+      case "buy": text = f(entry.args[0]); break;
+      case "plant": text = f(labels[entry.args[0]], labels[entry.args[1]]); sizes[entry.args[1]] = 0; break;
+      case "grow": text = f(labels[entry.args[0]], sizes[entry.args[0]] ?? 0); sizes[entry.args[0]] = (sizes[entry.args[0]] ?? 0) + 1; break;
+      case "harvest": text = f(labels[entry.args[0]]); delete sizes[entry.args[0]]; break;
+      default: text = f();
+    }
+    const li = el("li", {}, `${DE.playerNames[entry.player]}: ${text}`);
+    li.style.color = entry.kind === "end" ? "var(--muted)" : "";
+    list.appendChild(li);
+  }
+  list.scrollTop = list.scrollHeight;
+}
+
+// --- Interaction -------------------------------------------------------------
+
+function onCellClick(c) {
+  if (!isHumanTurn()) return;
+  if (state.phase === "setup") {
+    const a = state.legal.find((x) => x.kind === "setup" && x.args[0] === c.id);
+    if (a) update("/api/action", { action: a.id });
+    return;
+  }
+  if (selected !== null) {
+    const plant = legalFrom(selected).find((a) => a.kind === "plant" && a.args[1] === c.id);
+    if (plant) {
+      update("/api/action", { action: plant.id });
+      return;
+    }
+  }
+  selected = (c.id !== selected && legalFrom(c.id).length > 0) ? c.id : null;
+  renderBoard();
+  renderActions();
+}
+
+function scheduleBot() {
+  clearTimeout(botTimer);
+  if (!$("chk-auto").checked || !state.current_seat || state.current_seat === "human") return;
+  botTimer = setTimeout(() => update("/api/bot_step", {}), Number($("rng-speed").value));
+}
+
+function openNewGameDialog() {
+  const dlg = $("dlg-new");
+  $("sel-players").value = String(state.settings.num_players);
+  $("sel-revolutions").value = String(state.settings.revolutions);
+  $("chk-restriction").checked = state.settings.shadow_restriction;
+  renderSeatInputs(state.settings.seats);
+  dlg.showModal();
+}
+
+function renderSeatInputs(current) {
+  const n = Number($("sel-players").value);
+  const box = $("seats");
+  box.replaceChildren();
+  for (let i = 0; i < n; i++) {
+    const label = el("label", {}, DE.playerNames[i]);
+    const sel = el("select", { id: `seat-${i}` });
+    for (const [value, name] of Object.entries(DE.seatNames)) {
+      const opt = el("option", { value }, name);
+      if ((current?.[i] ?? (i === 0 ? "human" : "random")) === value) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    label.appendChild(sel);
+    box.appendChild(label);
+  }
+}
+
+function startNewGame() {
+  const n = Number($("sel-players").value);
+  const seats = [];
+  for (let i = 0; i < n; i++) seats.push($(`seat-${i}`).value);
+  update("/api/new", {
+    num_players: n,
+    revolutions: Number($("sel-revolutions").value),
+    shadow_restriction: $("chk-restriction").checked,
+    seats,
+  });
+}
+
+async function saveGame() {
+  const data = await api("/api/save");
+  const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
+  const a = el("a", { href: URL.createObjectURL(blob), download: "photosynthese-partie.json" });
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+async function loadGame(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    await update("/api/load", data);
+  } catch (e) {
+    toast(DE.loadFailed);
+  }
+}
+
+// --- Setup -------------------------------------------------------------------
+
+function initTexts() {
+  document.title = DE.title;
+  $("title").textContent = DE.title;
+  $("btn-new").textContent = DE.newGame;
+  $("btn-undo").textContent = DE.undo;
+  $("btn-save").textContent = DE.save;
+  $("lbl-load").textContent = DE.load;
+  $("lbl-shadows").textContent = DE.showShadows;
+  $("lbl-auto").textContent = DE.autoBots;
+  $("lbl-speed").textContent = DE.botSpeed;
+  $("btn-bot").textContent = DE.botStep;
+  $("lbl-log").textContent = DE.log;
+  $("lbl-debug").textContent = DE.debug;
+  $("dlg-title").textContent = DE.newGame;
+  $("lbl-players").textContent = DE.players;
+  $("lbl-revolutions").textContent = DE.revolutions;
+  $("lbl-restriction").textContent = DE.shadowRestriction;
+  $("btn-cancel").textContent = DE.cancel;
+  $("btn-start").textContent = DE.start;
+}
+
+function initEvents() {
+  $("btn-new").onclick = openNewGameDialog;
+  $("btn-undo").onclick = () => update("/api/undo", { to_human: true });
+  $("btn-save").onclick = saveGame;
+  $("file-load").onchange = (e) => { if (e.target.files[0]) loadGame(e.target.files[0]); e.target.value = ""; };
+  $("chk-shadows").onchange = renderBoard;
+  $("chk-auto").onchange = scheduleBot;
+  $("btn-bot").onclick = () => update("/api/bot_step", {});
+  $("sel-players").onchange = () => renderSeatInputs(null);
+  $("dlg-new").addEventListener("close", () => {
+    if ($("dlg-new").returnValue === "ok") startNewGame();
+  });
+}
+
+initTexts();
+initEvents();
+update("/api/state");

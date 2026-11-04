@@ -1,3 +1,6 @@
+fastapi
+httpx
 nanobind
 numpy
 pytest
+uvicorn
