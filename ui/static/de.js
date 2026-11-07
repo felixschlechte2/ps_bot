@@ -39,7 +39,8 @@ const DE = {
   sunStart: "Start",
   boardLegend:
     "Anzahl der Stufen = Baumhöhe · Dunkles Kästchen = Schattenhöhe (Bäume bis zu dieser Höhe " +
-    "bekommen kein Licht) · Gelbe Pfeile = Richtung des Sonnenlichts",
+    "bekommen kein Licht) · Gelbe Pfeile = Richtung des Sonnenlichts · Gestrichelter Rand = " +
+    "Feld in diesem Zug schon benutzt",
   firstPlayer: (name) => `Startspieler: ${name}`,
   onTurn: (name, seat) => `Am Zug: ${name} (${seat})`,
   botThinking: "Bot ist am Zug …",
