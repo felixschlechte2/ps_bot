@@ -37,6 +37,9 @@ const DE = {
   revolution: (n, total) => `Umlauf ${n} / ${total}`,
   sun: (p) => `Sonne: Position ${p + 1} von 6`,
   sunStart: "Start",
+  boardLegend:
+    "Weißer Kreis = Baumhöhe · Dunkles Kästchen = Schattenhöhe (Bäume bis zu dieser Höhe " +
+    "bekommen kein Licht) · Gelbe Pfeile = Richtung des Sonnenlichts",
   firstPlayer: (name) => `Startspieler: ${name}`,
   onTurn: (name, seat) => `Am Zug: ${name} (${seat})`,
   botThinking: "Bot ist am Zug …",
