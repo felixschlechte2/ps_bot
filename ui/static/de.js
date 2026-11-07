@@ -38,7 +38,7 @@ const DE = {
   sun: (p) => `Sonne: Position ${p + 1} von 6`,
   sunStart: "Start",
   boardLegend:
-    "Weißer Kreis = Baumhöhe · Dunkles Kästchen = Schattenhöhe (Bäume bis zu dieser Höhe " +
+    "Anzahl der Stufen = Baumhöhe · Dunkles Kästchen = Schattenhöhe (Bäume bis zu dieser Höhe " +
     "bekommen kein Licht) · Gelbe Pfeile = Richtung des Sonnenlichts",
   firstPlayer: (name) => `Startspieler: ${name}`,
   onTurn: (name, seat) => `Am Zug: ${name} (${seat})`,

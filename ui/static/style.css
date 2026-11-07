@@ -85,8 +85,6 @@ main {
 #board .label { font-size: 9px; fill: rgba(0, 0, 0, 0.45); pointer-events: none; }
 #board .shadow-badge { fill: rgba(20, 30, 40, 0.85); pointer-events: none; }
 #board .shadow-num { font-size: 10px; fill: white; font-weight: 700; pointer-events: none; }
-#board .height-badge { fill: white; stroke-width: 2; pointer-events: none; }
-#board .height-num { font-size: 10px; font-weight: 700; fill: #1b1b1b; pointer-events: none; }
 #board .sun-arrow { fill: #f5c518; stroke: #b88a00; stroke-width: 1; pointer-events: none; }
 #board .piece { pointer-events: none; stroke: #1b1b1b; stroke-width: 1.5; }
 #board .sun { fill: #ffcb2b; stroke: #e0a400; stroke-width: 2; }
