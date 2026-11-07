@@ -187,7 +187,7 @@ function renderBoard() {
         class: "shade",
         fill: `rgba(20, 30, 40, ${0.14 + 0.12 * c.shadow})`,
       }));
-      // Shadow height: dark square badge (tree heights use white circles).
+      // Shadow height: dark square badge.
       const bx = x - HEX * 0.5;
       const by = y - HEX * 0.42;
       svg.appendChild(el("rect", { x: bx - 6.5, y: by - 6.5, width: 13, height: 13, rx: 2.5, class: "shadow-badge" }));
@@ -278,11 +278,6 @@ function drawPiece(svg, x, y, piece) {
       fill,
     }));
   }
-  // Height badge: white circle with the tree size.
-  const bx = x + HEX * 0.5, by = y + HEX * 0.12;
-  svg.appendChild(el("circle", { cx: bx, cy: by, r: 7.5, class: "height-badge", stroke: fill }));
-  svg.appendChild(el("text", { x: bx, y: by + 3.6, class: "height-num", "text-anchor": "middle" },
-    String(piece.size)));
 }
 
 function renderActions() {
