@@ -2,6 +2,7 @@
 "use strict";
 
 const HEX = 34;  // hex radius in SVG units
+const SUN_DISTANCE = HEX * 7.8;  // distance of the sun (and its track) from the center
 const SQRT3 = Math.sqrt(3);
 // Must match kDirs in engine/include/ps/board.hpp (shadow direction per sun position).
 const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
@@ -76,7 +77,7 @@ function cellLabels(cells) {
 }
 
 function el(tag, attrs = {}, text) {
-  const ns = ["svg", "polygon", "circle", "text", "g", "line", "path"].includes(tag) ? SVG_NS : null;
+  const ns = ["svg", "polygon", "circle", "text", "g", "line", "path", "rect"].includes(tag) ? SVG_NS : null;
   const node = ns ? document.createElementNS(ns, tag) : document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
   if (text !== undefined) node.textContent = text;
@@ -140,8 +141,11 @@ function renderStatus() {
 function renderBoard() {
   const svg = $("board");
   svg.replaceChildren();
-  const extent = HEX * 9.2;
-  svg.setAttribute("viewBox", `${-extent} ${-extent} ${2 * extent} ${2 * extent}`);
+  // Tight view box around the sun track (sun positions lie at 0°, ±60°, 180°,
+  // ±120°, so the track is wider than tall).
+  const ex = SUN_DISTANCE + HEX * 0.9;
+  const ey = SUN_DISTANCE * Math.sin(Math.PI / 3) + HEX * 1.2;
+  svg.setAttribute("viewBox", `${-ex} ${-ey} ${2 * ex} ${2 * ey}`);
 
   const labels = cellLabels(state.cells);
   const showShadows = $("chk-shadows").checked;
@@ -183,12 +187,17 @@ function renderBoard() {
         class: "shade",
         fill: `rgba(20, 30, 40, ${0.14 + 0.12 * c.shadow})`,
       }));
-      svg.appendChild(el("text", { x: x + HEX * 0.42, y: y - HEX * 0.38, class: "shadow-num", "text-anchor": "middle" },
+      // Shadow height: dark square badge (tree heights use white circles).
+      const bx = x - HEX * 0.5;
+      const by = y - HEX * 0.42;
+      svg.appendChild(el("rect", { x: bx - 6.5, y: by - 6.5, width: 13, height: 13, rx: 2.5, class: "shadow-badge" }));
+      svg.appendChild(el("text", { x: bx, y: by + 3.6, class: "shadow-num", "text-anchor": "middle" },
         String(c.shadow)));
     }
     svg.appendChild(el("text", { x, y: y + HEX * 0.72, class: "label", "text-anchor": "middle" }, labels[c.id]));
     if (c.piece) drawPiece(svg, x, y, c.piece);
   }
+  drawSunArrows(svg);
 }
 
 // Where the sun stands for a sun position: opposite to its shadow direction.
@@ -202,18 +211,17 @@ function sunPoint(position, distance) {
 function drawSun(svg) {
   // Track of all 6 sun positions; the start position is marked.
   for (let p = 0; p < DIRS.length; p++) {
-    const [x, y] = sunPoint(p, HEX * 7.6);
+    const [x, y] = sunPoint(p, SUN_DISTANCE);
     const isStart = p === 0;
     svg.appendChild(el("circle", {
       cx: x, cy: y, r: isStart ? 9 : 6, class: isStart ? "sun-start" : "sun-track",
     }));
     if (isStart) {
-      const [lx, ly] = sunPoint(p, HEX * 8.75);
-      svg.appendChild(el("text", { x: lx, y: ly + 4, class: "sun-start-label", "text-anchor": "middle" },
+      svg.appendChild(el("text", { x, y: y + HEX * 1.05, class: "sun-start-label", "text-anchor": "middle" },
         DE.sunStart));
     }
   }
-  const [sx, sy] = sunPoint(state.sun, HEX * 7.6);
+  const [sx, sy] = sunPoint(state.sun, SUN_DISTANCE);
   const g = el("g");
   for (let i = 0; i < 8; i++) {
     const a = i * Math.PI / 4;
@@ -226,21 +234,55 @@ function drawSun(svg) {
   svg.appendChild(g);
 }
 
+// Yellow arrows in front of every row of spaces on the sun side, pointing in
+// the direction the light travels (= the shadow direction DIRS[sun]).
+function drawSunArrows(svg) {
+  const [dq, dr] = DIRS[state.sun];
+  const [px, py] = pixel(dq, dr);
+  const len = Math.hypot(px, py);
+  const ux = px / len, uy = py / len;  // light direction on screen
+  const vx = -uy, vy = ux;             // perpendicular
+  const onBoard = new Set(state.cells.map((c) => `${c.q},${c.r}`));
+  for (const c of state.cells) {
+    // First space of a row as seen from the sun: its sun-side neighbour is off the board.
+    if (onBoard.has(`${c.q - dq},${c.r - dr}`)) continue;
+    const [cx, cy] = pixel(c.q, c.r);
+    const tip = HEX * 1.0;    // distance of the arrow tip from the space center
+    const tail = HEX * 1.7;   // distance of the arrow tail
+    const head = HEX * 0.38, headW = HEX * 0.26, shaftW = HEX * 0.09;
+    const at = (d, w) => `${(cx - ux * d + vx * w).toFixed(1)},${(cy - uy * d + vy * w).toFixed(1)}`;
+    const points = [
+      at(tip, 0), at(tip + head, headW), at(tip + head, shaftW), at(tail, shaftW),
+      at(tail, -shaftW), at(tip + head, -shaftW), at(tip + head, -headW),
+    ].join(" ");
+    svg.appendChild(el("polygon", { points, class: "sun-arrow" }));
+  }
+}
+
 function drawPiece(svg, x, y, piece) {
   const fill = playerColor(piece.owner);
   if (piece.size === 0) {
     svg.appendChild(el("circle", { cx: x, cy: y - 2, r: 6, class: "piece", fill }));
     return;
   }
-  // Trees as triangles growing with their size.
-  const h = [0, 16, 24, 32][piece.size];
-  const w = [0, 12, 17, 22][piece.size];
-  const top = y - h / 2 - 3;
-  svg.appendChild(el("polygon", {
-    points: `${x},${top} ${x - w / 2},${top + h} ${x + w / 2},${top + h}`,
-    class: "piece",
-    fill,
-  }));
+  // Trees as stacked tiers: 1 tier = small, 2 = medium, 3 = large.
+  const base = y + HEX * 0.3;
+  const tierHeight = 13, tierStep = 7.5;
+  const baseWidth = [0, 15, 18, 21][piece.size];
+  for (let i = 0; i < piece.size; i++) {
+    const bottom = base - i * tierStep;
+    const w = baseWidth - i * 4;
+    svg.appendChild(el("polygon", {
+      points: `${x},${bottom - tierHeight} ${x - w / 2},${bottom} ${x + w / 2},${bottom}`,
+      class: "piece",
+      fill,
+    }));
+  }
+  // Height badge: white circle with the tree size.
+  const bx = x + HEX * 0.5, by = y + HEX * 0.12;
+  svg.appendChild(el("circle", { cx: bx, cy: by, r: 7.5, class: "height-badge", stroke: fill }));
+  svg.appendChild(el("text", { x: bx, y: by + 3.6, class: "height-num", "text-anchor": "middle" },
+    String(piece.size)));
 }
 
 function renderActions() {
@@ -511,6 +553,7 @@ function initTexts() {
   $("lbl-restriction").textContent = DE.shadowRestriction;
   $("lbl-iterations").textContent = DE.mctsIterations;
   $("lbl-analysis").textContent = DE.botAnalysis;
+  $("legend").textContent = DE.boardLegend;
   $("btn-cancel").textContent = DE.cancel;
   $("btn-start").textContent = DE.start;
 }
