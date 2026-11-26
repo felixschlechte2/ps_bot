@@ -3,10 +3,10 @@
 This file is the single source of truth for the engine. It follows the official
 rulebook (German edition by Blue Orange, 2018; UK edition:
 https://blueorangegames.eu/wp-content/uploads/2019/01/PHOTOSYNTHESIS_rules_UK.pdf)
-and the printed player board. Where the German and English editions differ, the
-German edition and the components win. Values not yet confirmed are marked
-**[ASSUMPTION]**. All parameters live in `RulesConfig`
-(`engine/include/ps/config.hpp`).
+and the printed components (player board, scoring tokens). Where the German and
+English editions differ, the German edition and the components win. Points the
+rules do not cover are marked as project decisions. All parameters live in
+`RulesConfig` (`engine/include/ps/config.hpp`).
 
 ## 1. Board
 
@@ -121,7 +121,7 @@ get locked (German rules: every space may only be affected once per turn). Conse
 
 ### Scoring tokens
 
-Piles by leaves, top to bottom **[ASSUMPTION]**:
+Piles by leaves, top to bottom (confirmed from the scoring tokens):
 
 | Leaves | Tokens |
 |---|---|

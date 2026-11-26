@@ -1,5 +1,4 @@
 // Rule parameters of Photosynthesis. See docs/RULES.md for the specification.
-// Values marked [ASSUMPTION] are not confirmed by the rulebook or the components yet.
 #pragma once
 
 #include <array>
@@ -41,7 +40,8 @@ struct RulesConfig {
   std::array<int, kNumSizes> initial_available = {2, 4, 1, 0};
   int setup_trees_per_player = 2;
 
-  // Scoring token piles indexed by leaves - 1, listed top to bottom. [ASSUMPTION]
+  // Scoring token piles indexed by leaves - 1, listed top to bottom. Confirmed
+  // from the scoring tokens.
   std::array<int, kNumLeafTypes> pile_size = {9, 7, 5, 3};
   std::array<std::array<int, kMaxPileSize>, kNumLeafTypes> piles = {{
       {14, 14, 13, 13, 13, 12, 12, 12, 12},
