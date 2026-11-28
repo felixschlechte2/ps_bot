@@ -73,7 +73,10 @@ after a few rounds instead of playing to the end (`rounds=<n>`).
 
 Plays every pairing (or every group with `--players 3/4`), then prints Elo
 ratings (Bradley-Terry fit, 95% bootstrap intervals), win rates, average points
-and a head-to-head table. `tools/arena.py` is the quick version for one matchup.
+and a head-to-head table. Ratings use a fixed reference, `mcts:1000` = 2000
+(added automatically), so results of different tournaments are comparable; on
+this scale the random bot is at about 1000. `tools/arena.py` is the quick
+version for one matchup.
 
 ## Web UI (German)
 
