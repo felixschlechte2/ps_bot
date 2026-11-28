@@ -12,6 +12,11 @@
         exploration=, score_weight=, eval_scale=, time_limit_ms=, ...
                                     any other ps_engine.Mcts argument
 
+    az:<checkpoint>[:option...]     AlphaZero network with PUCT search; checkpoint
+                                    is a .pt file, a run directory or 'latest';
+        sims=<n>                    simulations per decision (default 200)
+        leaves=<n>, c_puct=, fpu_reduction=, threads=, device=
+
 Examples: mcts:2000:eval=basic:rounds=2   mcts:ms=50:eval=basic:greedy=0.2
 
 To compare bots fairly, prefer equal thinking time (ms=...): heuristic
@@ -130,4 +135,12 @@ def make_bot(spec: str, seed: int):
         if "time_limit_ms" in kwargs and "iterations" not in kwargs:
             kwargs["iterations"] = 1_000_000_000  # thinking time is the only limit
         return MctsBot(seed, **kwargs)
+    if name == "az" and parts:
+        from alphazero.bot import AzBot  # imports torch only when needed
+
+        kwargs = {}
+        for part in parts[1:]:
+            key, value = part.split("=", 1)
+            kwargs[{"sims": "simulations"}.get(key, key)] = parse_value(value)
+        return AzBot(parts[0], seed=seed, **kwargs)
     raise ValueError(f"unknown bot spec '{spec}' (see tools/bots.py)")

@@ -78,6 +78,19 @@ and a head-to-head table. Ratings use a fixed reference, `mcts:1000` = 2000
 this scale the random bot is at about 1000. `tools/arena.py` is the quick
 version for one matchup.
 
+## AlphaZero
+
+Self-play training of a transformer network with PUCT search (C++ search,
+PyTorch network); one network for 2-4 players. Design, inputs and usage:
+[docs/ALPHAZERO.md](docs/ALPHAZERO.md).
+
+```bash
+.venv/bin/pip install -r requirements-train.txt
+.venv/bin/python -m alphazero.train --preset smoke --run runs/smoke
+python -m alphazero.train --preset cluster --run runs/az1 --device cuda
+.venv/bin/python -m tools.tournament az:runs/az1 mcts:ms=50 --games 100
+```
+
 ## Web UI (German)
 
 ```bash

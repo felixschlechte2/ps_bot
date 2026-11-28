@@ -18,7 +18,7 @@ if(PS_NATIVE)
 endif()
 
 add_library(ps_engine STATIC engine/src/state.cpp engine/src/actions.cpp engine/src/mcts.cpp
-  engine/src/features.cpp engine/src/eval.cpp)
+  engine/src/features.cpp engine/src/eval.cpp engine/src/encode.cpp engine/src/az.cpp)
 target_include_directories(ps_engine PUBLIC engine/include)
 set_target_properties(ps_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 

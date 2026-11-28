@@ -1,5 +1,6 @@
 // Python bindings for the C++ engine (module `ps_engine`).
 #include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
@@ -15,6 +16,8 @@
 #include <vector>
 
 #include "ps/actions.hpp"
+#include "ps/az.hpp"
+#include <cstring>
 #include "ps/eval.hpp"
 #include "ps/features.hpp"
 #include "ps/mcts.hpp"
@@ -204,6 +207,211 @@ nb::tuple describe_action(int a) {
 
 }  // namespace
 
+// --- AlphaZero --------------------------------------------------------------
+
+using FloatArray = nb::ndarray<float, nb::numpy, nb::c_contig, nb::device::cpu>;
+using ByteArray = nb::ndarray<std::uint8_t, nb::numpy, nb::c_contig, nb::device::cpu>;
+
+void check_rows(const FloatArray& a, std::size_t rows, std::size_t per_row, const char* name) {
+  if (a.size() != rows * per_row)
+    throw std::invalid_argument(std::string(name) + ": expected " + std::to_string(rows) + " x " +
+                                std::to_string(per_row) + " floats, got " + std::to_string(a.size()));
+}
+
+// Numpy array that owns a std::vector.
+template <typename T>
+nb::ndarray<nb::numpy, T> to_numpy(std::vector<T>&& v, std::vector<std::size_t> shape) {
+  auto* heap = new std::vector<T>(std::move(v));
+  nb::capsule owner(heap, [](void* p) noexcept { delete static_cast<std::vector<T>*>(p); });
+  return nb::ndarray<nb::numpy, T>(heap->data(), shape.size(), shape.data(), owner);
+}
+
+struct EncodeBuffers {
+  FloatArray cells, players, global, mask;
+  void check(std::size_t rows) const {
+    check_rows(cells, rows, kNumCells * kCellFeatures, "cells");
+    check_rows(players, rows, kMaxPlayers * kPlayerFeatures, "players");
+    check_rows(global, rows, kGlobalFeatures, "global");
+    check_rows(mask, rows, kMaxPlayers, "mask");
+  }
+  void encode(std::size_t row, const State& s, const RulesConfig& cfg) {
+    encode_state(s, cfg, cells.data() + row * kNumCells * kCellFeatures,
+                 players.data() + row * kMaxPlayers * kPlayerFeatures,
+                 global.data() + row * kGlobalFeatures, mask.data() + row * kMaxPlayers);
+  }
+};
+
+AzConfig make_az_config(int simulations, double c_puct, double fpu_reduction,
+                        double dirichlet_alpha_total, double dirichlet_eps, bool reuse_tree) {
+  AzConfig c;
+  c.simulations = simulations;
+  c.c_puct = c_puct;
+  c.fpu_reduction = fpu_reduction;
+  c.dirichlet_alpha_total = dirichlet_alpha_total;
+  c.dirichlet_eps = dirichlet_eps;
+  c.reuse_tree = reuse_tree;
+  return c;
+}
+
+RulesConfig rules_for(const State& s, int revolutions, bool shadow_restriction) {
+  RulesConfig cfg = default_config(s.num_players);
+  cfg.revolutions = revolutions;
+  cfg.shadow_restriction = shadow_restriction;
+  return cfg;
+}
+
+nb::dict samples_to_numpy(std::vector<TrainingSample>&& samples) {
+  const std::size_t n = samples.size();
+  std::vector<std::uint8_t> states(n * sizeof(State));
+  std::vector<std::uint8_t> revolutions(n), restriction(n);
+  std::vector<float> win(n * kMaxPlayers), score(n * kMaxPlayers);
+  std::vector<std::int64_t> offsets(n + 1, 0);
+  std::vector<std::int16_t> actions;
+  std::vector<float> probs;
+  for (std::size_t i = 0; i < n; ++i) {
+    const TrainingSample& t = samples[i];
+    std::memcpy(states.data() + i * sizeof(State), &t.state, sizeof(State));
+    revolutions[i] = t.revolutions;
+    restriction[i] = t.shadow_restriction;
+    for (int k = 0; k < kMaxPlayers; ++k) {
+      win[i * kMaxPlayers + k] = t.win_share[k];
+      score[i * kMaxPlayers + k] = t.score[k];
+    }
+    for (const auto& [a, p] : t.policy) {
+      actions.push_back(static_cast<std::int16_t>(a));
+      probs.push_back(p);
+    }
+    offsets[i + 1] = static_cast<std::int64_t>(actions.size());
+  }
+  const std::size_t m = actions.size();
+  nb::dict d;
+  d["states"] = to_numpy(std::move(states), {n, sizeof(State)});
+  d["revolutions"] = to_numpy(std::move(revolutions), {n});
+  d["shadow_restriction"] = to_numpy(std::move(restriction), {n});
+  d["win_share"] = to_numpy(std::move(win), {n, static_cast<std::size_t>(kMaxPlayers)});
+  d["score"] = to_numpy(std::move(score), {n, static_cast<std::size_t>(kMaxPlayers)});
+  d["policy_offsets"] = to_numpy(std::move(offsets), {n + 1});
+  d["policy_actions"] = to_numpy(std::move(actions), {m});
+  d["policy_probs"] = to_numpy(std::move(probs), {m});
+  return d;
+}
+
+void bind_alphazero(nb::module_& m) {
+  m.attr("CELL_FEATURES") = kCellFeatures;
+  m.attr("PLAYER_FEATURES") = kPlayerFeatures;
+  m.attr("GLOBAL_FEATURES") = kGlobalFeatures;
+  m.attr("MAX_PLAYERS") = kMaxPlayers;
+  m.attr("STATE_BYTES") = sizeof(State);
+
+  m.def(
+      "encode_states",
+      [](ByteArray states, ByteArray revolutions, ByteArray restriction, FloatArray cells,
+         FloatArray players, FloatArray global, FloatArray mask) {
+        const std::size_t n = revolutions.size();
+        if (states.size() != n * sizeof(State) || restriction.size() != n)
+          throw std::invalid_argument("states / flags have inconsistent sizes");
+        EncodeBuffers buf{cells, players, global, mask};
+        buf.check(n);
+        for (std::size_t i = 0; i < n; ++i) {
+          State s;
+          std::memcpy(&s, states.data() + i * sizeof(State), sizeof(State));
+          buf.encode(i, s, rules_for(s, revolutions.data()[i], restriction.data()[i] != 0));
+        }
+      },
+      "Encodes raw states (from training samples) into the given arrays.");
+
+  m.def("to_canonical", [](int action, int rotation) { return static_cast<int>(to_canonical(static_cast<Action>(action), rotation)); });
+  m.def("from_canonical", [](int action, int rotation) { return static_cast<int>(from_canonical(static_cast<Action>(action), rotation)); });
+
+  nb::class_<SelfPlayPool>(m, "SelfPlayPool")
+      .def(
+          "__init__",
+          [](SelfPlayPool* self, int parallel_games, std::vector<int> player_counts, int revolutions,
+             bool shadow_restriction, int temperature_moves, double temperature, int leaves_per_game,
+             int simulations, double c_puct, double fpu_reduction, double dirichlet_alpha_total,
+             double dirichlet_eps, std::uint64_t seed) {
+            for (int n : player_counts)
+              if (n < kMinPlayers || n > kMaxPlayers) throw std::invalid_argument("player counts must be 2..4");
+            SelfPlayConfig c;
+            c.parallel_games = parallel_games;
+            c.player_counts = player_counts;
+            c.revolutions = revolutions;
+            c.shadow_restriction = shadow_restriction;
+            c.temperature_moves = temperature_moves;
+            c.temperature = temperature;
+            c.leaves_per_game = leaves_per_game;
+            c.search = make_az_config(simulations, c_puct, fpu_reduction, dirichlet_alpha_total,
+                                      dirichlet_eps, true);
+            c.seed = seed;
+            new (self) SelfPlayPool(c);
+          },
+          nb::arg("parallel_games") = 64, nb::arg("player_counts") = std::vector<int>{2},
+          nb::arg("revolutions") = 3, nb::arg("shadow_restriction") = false,
+          nb::arg("temperature_moves") = 30, nb::arg("temperature") = 1.0,
+          nb::arg("leaves_per_game") = 1, nb::arg("simulations") = 200, nb::arg("c_puct") = 1.25,
+          nb::arg("fpu_reduction") = 0.1, nb::arg("dirichlet_alpha_total") = 10.0,
+          nb::arg("dirichlet_eps") = 0.25, nb::arg("seed") = 1)
+      .def("prepare", &SelfPlayPool::prepare, nb::call_guard<nb::gil_scoped_release>())
+      .def("encode_pending",
+           [](const SelfPlayPool& pool, FloatArray cells, FloatArray players, FloatArray global, FloatArray mask) {
+             const std::size_t rows = mask.size() / kMaxPlayers;
+             EncodeBuffers{cells, players, global, mask}.check(rows);
+             pool.encode_pending(cells.data(), players.data(), global.data(), mask.data());
+           })
+      .def("deliver",
+           [](SelfPlayPool& pool, FloatArray logits, FloatArray values) {
+             const std::size_t rows = values.size() / kMaxPlayers;
+             check_rows(logits, rows, kNumActions, "logits");
+             pool.deliver(logits.data(), values.data());
+           })
+      .def("take_samples", [](SelfPlayPool& pool) { return samples_to_numpy(pool.take_samples()); })
+      .def_prop_ro("games_finished", &SelfPlayPool::games_finished)
+      .def_prop_ro("decisions", &SelfPlayPool::decisions);
+
+  nb::class_<AzSearch>(m, "AzSearch")
+      .def(
+          "__init__",
+          [](AzSearch* self, int simulations, double c_puct, double fpu_reduction, bool reuse_tree,
+             std::uint64_t seed) {
+            new (self) AzSearch(make_az_config(simulations, c_puct, fpu_reduction, 10.0, 0.25, reuse_tree), seed);
+          },
+          nb::arg("simulations") = 200, nb::arg("c_puct") = 1.25, nb::arg("fpu_reduction") = 0.1,
+          nb::arg("reuse_tree") = true, nb::arg("seed") = 1)
+      .def("set_root", [](AzSearch& s, const Game& g) { s.set_root(g.state, g.cfg); })
+      .def("has_choice", &AzSearch::has_choice)
+      .def("root_visits", &AzSearch::root_visits)
+      .def("collect", &AzSearch::collect, nb::arg("max_leaves"), nb::arg("max_visits"))
+      .def("encode_pending",
+           [](const AzSearch& s, FloatArray cells, FloatArray players, FloatArray global, FloatArray mask) {
+             EncodeBuffers buf{cells, players, global, mask};
+             buf.check(s.num_pending());
+             for (int i = 0; i < s.num_pending(); ++i) buf.encode(i, s.pending_state(i), s.rules());
+           })
+      .def("deliver",
+           [](AzSearch& s, FloatArray logits, FloatArray values) {
+             check_rows(logits, s.num_pending(), kNumActions, "logits");
+             check_rows(values, s.num_pending(), kMaxPlayers, "values");
+             s.deliver(logits.data(), values.data());
+           })
+      .def("choose", [](AzSearch& s, double temperature) { return static_cast<int>(s.choose(temperature)); },
+           nb::arg("temperature") = 0.0)
+      .def("win_chances", &AzSearch::win_chances)
+      .def("root_children", [](const AzSearch& s) {
+        nb::list out;
+        for (const auto& c : s.root_children()) {
+          nb::dict d;
+          d["action"] = static_cast<int>(c.action);
+          d["visits"] = c.visits;
+          d["prior"] = c.prior;
+          d["value"] = c.value;
+          out.append(d);
+        }
+        return out;
+      })
+      .def_prop_ro("num_pending", &AzSearch::num_pending)
+      .def_prop_ro("tree_size", &AzSearch::tree_size);
+}
+
 NB_MODULE(ps_engine, m) {
   m.doc() = "Fast Photosynthesis game engine";
   m.attr("NUM_ACTIONS") = kNumActions;
@@ -303,4 +511,6 @@ NB_MODULE(ps_engine, m) {
       .def_prop_ro("pile_taken", [](const Game& g) {
         return std::vector<int>(g.state.pile_taken.begin(), g.state.pile_taken.end());
       });
+
+  bind_alphazero(m);
 }

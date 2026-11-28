@@ -1,0 +1,4 @@
+# Additional dependency for AlphaZero training (alphazero/).
+# Laptop (CPU only): pip install torch --index-url https://download.pytorch.org/whl/cpu
+# GPU cluster: pip install torch  (CUDA build from PyPI)
+torch
