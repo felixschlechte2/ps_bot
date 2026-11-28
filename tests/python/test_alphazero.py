@@ -114,3 +114,53 @@ def test_bot_spec():
 
     with pytest.raises(ValueError):
         make_bot("az:does/not/exist.pt", 1)
+
+
+def test_playout_cap_randomization_records_only_full_searches():
+    pool = ps_engine.SelfPlayPool(parallel_games=4, player_counts=[2], simulations=16, fast_simulations=4,
+                                  full_search_prob=0.25, seed=5)
+    samples = play_games(pool, uniform_evaluator, 6, BatchBuffers(16))
+    n = len(samples["revolutions"])
+    assert 0 < n < 0.5 * pool.decisions  # about a quarter of all decisions
+    assert np.allclose(samples["search_value"][:, :2].sum(1), 1.0, atol=1e-3)
+
+
+def test_value_target_mixes_result_and_search():
+    samples = selfplay_samples()
+    buffer = ReplayBuffer(capacity=5000, seed=3)
+    buffer.add(samples)
+    pure = buffer.sample(64, "cpu", q_weight=0.0)
+    buffer.rng = np.random.default_rng(3)
+    buffer.sample(64, "cpu", q_weight=0.0)  # advance like above
+    mixed = buffer.sample(64, "cpu", q_weight=1.0)
+    assert torch.allclose(pure["win"].sum(1), torch.ones(64), atol=1e-4)
+    assert torch.allclose(mixed["win"].sum(1), torch.ones(64), atol=1e-2)
+
+
+def test_pipelined_selfplay_with_two_pools():
+    from alphazero.selfplay import play_games_pipelined
+
+    class Async:
+        submit = staticmethod(lambda *arrays: uniform_evaluator(*arrays))
+        result = staticmethod(lambda handle: handle)
+
+    pools = [ps_engine.SelfPlayPool(parallel_games=3, player_counts=[2, 4], simulations=8, seed=s) for s in (1, 2)]
+    samples = play_games_pipelined(pools, Async(), 6, [BatchBuffers(8), BatchBuffers(8)])
+    n = len(samples["revolutions"])
+    offsets = samples["policy_offsets"]
+    assert len(offsets) == n + 1 and offsets[-1] == len(samples["policy_actions"])
+    assert np.all(np.diff(offsets) > 0)
+    assert sum(p.games_finished for p in pools) >= 6
+
+
+def test_teacher_games_format():
+    from alphazero.bootstrap import teacher_game, to_samples
+
+    games = [teacher_game(("mcts:60:eval=v1:rounds=1", seed, players, 3, 5)) for seed, players in [(1, 2), (2, 3)]]
+    samples = to_samples(games)
+    buffer = ReplayBuffer(capacity=5000)
+    n = buffer.add(samples)
+    assert n == sum(len(g["policy"]) for g in games) > 0
+    batch = buffer.sample(16, "cpu", q_weight=0.5)
+    assert torch.allclose(batch["policy"].sum(1), torch.ones(16), atol=1e-2)
+    assert torch.allclose(batch["win"].sum(1), torch.ones(16), atol=1e-2)

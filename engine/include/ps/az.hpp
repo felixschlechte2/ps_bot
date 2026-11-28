@@ -37,6 +37,7 @@ class AzSearch {
   void set_root(const State& s, const RulesConfig& cfg);
   const State& root_state() const { return root_state_; }
   const RulesConfig& rules() const { return cfg_; }
+  void set_noise(bool on) { config_.add_noise = on; }
   bool has_choice() const;  // more than one legal action at the root
   int root_visits() const { return nodes_[0].visits; }
 
@@ -104,6 +105,7 @@ struct TrainingSample {
   std::vector<std::pair<Action, float>> policy;  // canonical frame
   std::array<float, kMaxPlayers> win_share{};    // per relative seat
   std::array<float, kMaxPlayers> score{};        // final score per relative seat
+  std::array<float, kMaxPlayers> search_value{}; // root win chances per relative seat
 };
 
 struct SelfPlayConfig {
@@ -114,6 +116,11 @@ struct SelfPlayConfig {
   int temperature_moves = 30;  // decisions per game sampled with temperature
   double temperature = 1.0;
   int leaves_per_game = 1;     // leaves collected per game and batch
+  // Playout cap randomization (KataGo): a decision gets a full search
+  // (search.simulations, root noise, recorded as training sample) with this
+  // probability, otherwise a fast search (fast_simulations, no noise, no sample).
+  double full_search_prob = 1.0;
+  int fast_simulations = 64;
   AzConfig search{};
   std::uint64_t seed = 1;
 };
@@ -140,9 +147,11 @@ class SelfPlayPool {
     State state;
     AzSearch search;
     int decisions = 0;
+    bool full = true;  // current decision gets a full search
     std::vector<TrainingSample> samples;  // targets filled in at game end
   };
 
+  void begin_decision(Game& g);
   void start_game(Game& g);
   void play_move(Game& g);
   void finish_game(Game& g);

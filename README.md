@@ -91,6 +91,8 @@ python -m alphazero.train --preset cluster --run runs/az1 --device cuda
 .venv/bin/python -m tools.tournament az:runs/az1 mcts:ms=50 --games 100
 ```
 
+Google Colab: `notebooks/colab_train.ipynb`.
+
 ## Web UI (German)
 
 ```bash

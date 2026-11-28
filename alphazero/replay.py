@@ -23,6 +23,7 @@ class ReplayBuffer:
         self.restriction = np.zeros(capacity, np.uint8)
         self.win = np.zeros((capacity, ps_engine.MAX_PLAYERS), np.float32)
         self.score = np.zeros((capacity, ps_engine.MAX_PLAYERS), np.float32)
+        self.search_value = np.zeros((capacity, ps_engine.MAX_PLAYERS), np.float32)
         self.policy_actions = np.full((capacity, POLICY_ENTRIES), -1, np.int16)
         self.policy_probs = np.zeros((capacity, POLICY_ENTRIES), np.float16)
 
@@ -37,6 +38,7 @@ class ReplayBuffer:
             self.restriction[j] = samples["shadow_restriction"][i]
             self.win[j] = samples["win_share"][i]
             self.score[j] = samples["score"][i]
+            self.search_value[j] = samples.get("search_value", samples["win_share"])[i]
             acts = samples["policy_actions"][offsets[i]:offsets[i + 1]]
             probs = samples["policy_probs"][offsets[i]:offsets[i + 1]]
             if len(acts) > POLICY_ENTRIES:
@@ -52,7 +54,9 @@ class ReplayBuffer:
         self.total_added += n
         return n
 
-    def sample(self, batch_size: int, device) -> dict:
+    def sample(self, batch_size: int, device, q_weight: float = 0.0) -> dict:
+        """Random batch. Value target = (1 - q_weight) * game result
+        + q_weight * search win chances (less noisy than the result alone)."""
         idx = self.rng.integers(0, self.size, batch_size)
         cells = np.zeros((batch_size, ps_engine.NUM_CELLS, ps_engine.CELL_FEATURES), np.float32)
         players = np.zeros((batch_size, ps_engine.MAX_PLAYERS, ps_engine.PLAYER_FEATURES), np.float32)
@@ -67,7 +71,8 @@ class ReplayBuffer:
         t = lambda a: torch.from_numpy(a).to(device, non_blocking=True)  # noqa: E731
         return {
             "cells": t(cells), "players": t(players), "glob": t(glob), "mask": t(mask),
-            "policy": t(policy), "win": t(self.win[idx]),
+            "policy": t(policy),
+            "win": t(((1 - q_weight) * self.win[idx] + q_weight * self.search_value[idx]).astype(np.float32)),
             "score": t(self.score[idx] / 100.0),
         }
 
@@ -75,13 +80,17 @@ class ReplayBuffer:
         n = self.size
         np.savez_compressed(
             path, states=self.states[:n], revolutions=self.revolutions[:n], restriction=self.restriction[:n],
-            win=self.win[:n], score=self.score[:n], policy_actions=self.policy_actions[:n],
+            win=self.win[:n], score=self.score[:n], search_value=self.search_value[:n], policy_actions=self.policy_actions[:n],
             policy_probs=self.policy_probs[:n], meta=np.array([self.next, self.total_added]),
         )
 
     def load(self, path: str) -> None:
         data = np.load(path)
         n = min(len(data["revolutions"]), self.capacity)
+        if "search_value" in data:
+            self.search_value[:n] = data["search_value"][:n]
+        else:
+            self.search_value[:n] = data["win"][:n]
         for name, arr in [("states", self.states), ("revolutions", self.revolutions),
                           ("restriction", self.restriction), ("win", self.win), ("score", self.score),
                           ("policy_actions", self.policy_actions), ("policy_probs", self.policy_probs)]:

@@ -94,6 +94,15 @@ class PsNet(nn.Module):
         return policy, win_logits, score
 
 
+def amp_dtype(device) -> torch.dtype | None:
+    """Mixed precision type for the device: bf16 where supported, fp16 on older
+    GPUs (e.g. T4), None on CPU."""
+    device = torch.device(device)
+    if device.type != "cuda":
+        return None
+    return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+
+
 def count_parameters(model: nn.Module) -> int:
     return sum(p.numel() for p in model.parameters())
 
@@ -104,16 +113,26 @@ class Evaluator:
     def __init__(self, model: PsNet, device: str | torch.device = "cpu"):
         self.model = model.to(device).eval()
         self.device = torch.device(device)
-        self.amp = self.device.type == "cuda"
+        self.dtype = amp_dtype(self.device)
 
     @torch.inference_mode()
-    def __call__(self, cells, players, glob, mask):
-        t = lambda a: torch.from_numpy(a).to(self.device, non_blocking=True)  # noqa: E731
-        with torch.autocast(self.device.type, dtype=torch.bfloat16, enabled=self.amp):
+    def submit(self, cells, players, glob, mask):
+        """Starts the evaluation; on a GPU it runs asynchronously, so the CPU
+        can prepare the next batch meanwhile. The input arrays may be reused
+        right after this call (copies to the GPU are synchronous)."""
+        t = lambda a: torch.from_numpy(a).to(self.device)  # noqa: E731
+        with torch.autocast(self.device.type, dtype=self.dtype or torch.bfloat16, enabled=self.dtype is not None):
             policy, win_logits, _ = self.model(t(cells), t(players), t(glob), t(mask))
-        wins = torch.softmax(win_logits.float(), dim=1).nan_to_num(0.0)
+        return policy, torch.softmax(win_logits.float(), dim=1).nan_to_num(0.0)
+
+    @torch.inference_mode()
+    def result(self, handle):
+        policy, wins = handle
         return (np.ascontiguousarray(policy.float().cpu().numpy(), dtype=np.float32),
                 np.ascontiguousarray(wins.cpu().numpy(), dtype=np.float32))
+
+    def __call__(self, cells, players, glob, mask):
+        return self.result(self.submit(cells, players, glob, mask))
 
 
 def save_checkpoint(path: str, model: PsNet, optimizer=None, **extra) -> None:
