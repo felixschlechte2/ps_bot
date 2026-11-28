@@ -81,6 +81,45 @@ HEURISTICS = {
 }
 
 
+# --- v1: first own scoring function ------------------------------------------
+# score = w1(t) * tokens + w2(t) * tree value + w3(t) * light, t = 0 in round 1
+# and 1 in round 18.
+#   w1 = 1                              tokens are final points
+#   w2 = max(0, min(1, 3 - 3.2 t))      1 until t = 0.625 (round 11.6), 0 from
+#                                       t = 0.9375 (round 16.9)
+#   w3 = 1 until t = 0.7, then a straight line down to `light_end` at t = 1
+# Tree values: each conversion step (buy, plant, grow) must not look like a
+# loss when light is worth 1 point, so every piece is worth at least what was
+# spent on it (light and bought pieces), plus a small bonus.
+
+V1_ON_BOARD = {"seeds_on_board": 2.5, "small_on_board": 6.0, "medium_on_board": 11.5, "large_on_board": 19.0}
+V1_AVAILABLE = {"available_seeds": 1.0, "available_small": 2.0, "available_medium": 3.0, "available_large": 4.0}
+
+
+def v1_tree_weight(t: float) -> float:
+    return max(0.0, min(1.0, 3 - 3.2 * t))
+
+
+def v1_light_weight(t: float, light_end: float) -> float:
+    if t <= 0.7:
+        return 1.0
+    return 1.0 + (light_end - 1.0) * (t - 0.7) / 0.3
+
+
+def make_v1(light_end: float) -> dict:
+    spec = {
+        "tokens": 1.0,
+        "light": lambda t: v1_light_weight(t, light_end),
+    }
+    for feature, value in {**V1_ON_BOARD, **V1_AVAILABLE}.items():
+        spec[feature] = lambda t, value=value: value * v1_tree_weight(t)
+    return spec
+
+
+HEURISTICS["v1"] = make_v1(light_end=0.2)
+HEURISTICS["v1_light015"] = make_v1(light_end=0.15)
+
+
 def example_function(f: dict, progress: float) -> float:
     """Example of a Python-function heuristic (greedy bot only)."""
     growth = f["income_next3"] * f["rounds_left"] / 3
