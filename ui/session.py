@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import random
 import sys
+import time
 from dataclasses import asdict, dataclass, field
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -13,7 +14,7 @@ sys.path.insert(0, os.environ.get("PS_BUILD_DIR", os.path.join(ROOT, "build")))
 
 import ps_engine  # noqa: E402
 
-SEAT_TYPES = ("human", "random", "mcts")
+SEAT_TYPES = ("human", "random", "mcts", "az")
 
 
 @dataclass
@@ -23,6 +24,8 @@ class Settings:
     shadow_restriction: bool = False
     seats: list[str] = field(default_factory=lambda: ["human", "mcts"])
     mcts_iterations: int = 5000
+    az_checkpoint: str = "latest"  # .pt file, run directory or newest under runs/
+    az_simulations: int = 200
 
     def validate(self) -> None:
         if not 2 <= self.num_players <= 4:
@@ -33,6 +36,12 @@ class Settings:
             raise ValueError(f"seats must be {self.num_players} entries of {SEAT_TYPES}")
         if not 10 <= self.mcts_iterations <= 200_000:
             raise ValueError("mcts_iterations must be between 10 and 200000")
+        if "az" in self.seats:
+            if not 1 <= self.az_simulations <= 100_000:
+                raise ValueError("az_simulations must be between 1 and 100000")
+            from alphazero.bot import resolve_checkpoint
+
+            resolve_checkpoint(self.az_checkpoint)  # raises ValueError if missing
 
 
 class RandomBot:
@@ -79,6 +88,43 @@ class MctsBot:
                 for c in stats["children"][:5]
                 for d in [describe(c["action"])]
             ],
+        }
+
+
+class AzSeatBot:
+    """AlphaZero network with PUCT search (needs a trained checkpoint)."""
+
+    def __init__(self, checkpoint: str, simulations: int, seed: int):
+        from alphazero.bot import AzBot
+
+        self.bot = AzBot(checkpoint, seed=seed, simulations=simulations, leaves=8, threads=0)
+
+    def choose(self, game: ps_engine.Game) -> int:
+        start = time.perf_counter()
+        action = self.bot.choose(game)
+        self.elapsed_ms = (time.perf_counter() - start) * 1000
+        return action
+
+    def info(self, game: ps_engine.Game) -> dict:
+        """Search results in the same format as MctsBot.info."""
+        search = self.bot.search
+        cells = game.cells()
+        children = search.root_children() if search.has_choice() else []
+
+        def size_on(action: dict) -> int:
+            piece = cells[action["args"][0]] if action["args"] and action["kind"] != "buy" else None
+            return piece[1] if piece else 0
+
+        return {
+            "iterations": search.root_visits() if children else 0,
+            "elapsed_ms": round(getattr(self, "elapsed_ms", 0.0), 1),
+            "reused_visits": 0,
+            "win_chances": [round(x, 3) for x in search.win_chances()] if children else [],
+            "top": [
+                {**d, "size": size_on(d), "visits": c["visits"], "value": round(c["value"], 3)}
+                for c in children[:5]
+                for d in [describe(c["action"])]
+            ] or [{**describe(game.legal_actions()[0]), "size": 0, "visits": 0, "value": 0.0}],
         }
 
 
@@ -252,6 +298,9 @@ class Session:
                 self.bots.append(RandomBot(self.rng))
             elif seat == "mcts":
                 self.bots.append(MctsBot(self.settings.mcts_iterations, self.rng.randrange(1, 2**31)))
+            elif seat == "az":
+                self.bots.append(AzSeatBot(self.settings.az_checkpoint, self.settings.az_simulations,
+                                           self.rng.randrange(1, 2**31)))
             else:
                 self.bots.append(None)
 

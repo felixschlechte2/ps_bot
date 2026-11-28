@@ -129,3 +129,22 @@ def test_win_chances_from_bot_and_analysis(client):
 
     s = client.post("/api/undo", json={"to_human": True}).json()
     assert s["win_chances"] is None
+
+
+def test_az_seat(client, tmp_path):
+    import torch
+
+    from alphazero.model import ModelConfig, PsNet, save_checkpoint
+
+    res = client.post("/api/new", json={"num_players": 2, "seats": ["human", "az"],
+                                        "az_checkpoint": str(tmp_path / "missing.pt")})
+    assert res.status_code == 400
+
+    torch.manual_seed(0)
+    path = str(tmp_path / "net.pt")
+    save_checkpoint(path, PsNet(ModelConfig(d_model=32, layers=1, heads=2, ff=64, plant_dim=16)))
+    s = new_game(client, ["az", "random"], az_checkpoint=path, az_simulations=16)
+    while s["current_seat"] != "human" and s["phase"] != "game_over" and len(s["log"]) < 40:
+        s = client.post("/api/bot_step").json()
+    turn = s["last_bot_turn"]
+    assert turn and all(d["top"] for d in turn["decisions"])

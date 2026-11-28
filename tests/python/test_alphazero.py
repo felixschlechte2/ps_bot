@@ -1,0 +1,116 @@
+import os
+import sys
+
+import numpy as np
+import pytest
+import torch
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+import ps_engine  # noqa: E402
+from alphazero.bot import AzBot  # noqa: E402
+from alphazero.model import (  # noqa: E402
+    Evaluator, ModelConfig, PsNet, load_checkpoint, policy_loss, save_checkpoint, score_loss, value_loss,
+)
+from alphazero.replay import ReplayBuffer  # noqa: E402
+from alphazero.selfplay import BatchBuffers, play_games  # noqa: E402
+
+TINY = ModelConfig(d_model=32, layers=1, heads=2, ff=64, plant_dim=16)
+
+
+def uniform_evaluator(cells, players, glob, mask):
+    wins = (mask / mask.sum(1, keepdims=True)).astype(np.float32)
+    return np.zeros((len(mask), ps_engine.NUM_ACTIONS), np.float32), wins
+
+
+def selfplay_samples(games=4, players=(2, 3)):
+    pool = ps_engine.SelfPlayPool(parallel_games=4, player_counts=list(players), simulations=8)
+    return play_games(pool, uniform_evaluator, games, BatchBuffers(16))
+
+
+def test_model_outputs_and_masking():
+    torch.manual_seed(0)
+    model = PsNet(TINY)
+    ev = Evaluator(model)
+    b = 5
+    cells = np.random.rand(b, ps_engine.NUM_CELLS, ps_engine.CELL_FEATURES).astype(np.float32)
+    players = np.random.rand(b, 4, ps_engine.PLAYER_FEATURES).astype(np.float32)
+    glob = np.random.rand(b, ps_engine.GLOBAL_FEATURES).astype(np.float32)
+    mask = np.array([[1, 1, 0, 0], [1, 1, 1, 0], [1, 1, 1, 1], [1, 1, 0, 0], [1, 1, 1, 0]], np.float32)
+    policy, wins = ev(cells, players, glob, mask)
+    assert policy.shape == (b, ps_engine.NUM_ACTIONS)
+    assert np.allclose(wins.sum(1), 1.0, atol=1e-5)
+    assert np.all(wins[mask == 0] == 0)
+    # Absent seats do not influence the output.
+    players2 = players.copy()
+    players2[0, 2:] = 123.0
+    policy2, wins2 = ev(cells, players2, glob, mask)
+    assert np.allclose(policy[0], policy2[0], atol=1e-4) and np.allclose(wins[0], wins2[0], atol=1e-5)
+
+
+def test_replay_buffer_roundtrip(tmp_path):
+    samples = selfplay_samples()
+    buffer = ReplayBuffer(capacity=500, seed=1)
+    n = buffer.add(samples)
+    assert n == len(samples["revolutions"]) and buffer.size == min(n, 500)
+    batch = buffer.sample(32, "cpu")
+    assert batch["cells"].shape == (32, ps_engine.NUM_CELLS, ps_engine.CELL_FEATURES)
+    assert torch.allclose(batch["policy"].sum(1), torch.ones(32), atol=1e-2)
+    assert torch.allclose(batch["win"].sum(1), torch.ones(32), atol=1e-5)
+    path = str(tmp_path / "replay.npz")
+    buffer.save(path)
+    other = ReplayBuffer(capacity=500)
+    other.load(path)
+    assert other.size == buffer.size and np.array_equal(other.states[:other.size], buffer.states[:buffer.size])
+
+
+def test_ring_buffer_wraps():
+    samples = selfplay_samples()
+    n = len(samples["revolutions"])
+    buffer = ReplayBuffer(capacity=n // 2 + 1)
+    buffer.add(samples)
+    assert buffer.size == buffer.capacity and buffer.total_added == n
+
+
+def test_training_reduces_loss_on_fixed_batch():
+    torch.manual_seed(0)
+    buffer = ReplayBuffer(capacity=5000, seed=2)
+    buffer.add(selfplay_samples(games=4))
+    batch = buffer.sample(64, "cpu")
+    model = PsNet(TINY)
+    opt = torch.optim.AdamW(model.parameters(), lr=3e-3)
+
+    def loss():
+        policy, win_logits, score = model(batch["cells"], batch["players"], batch["glob"], batch["mask"])
+        return (policy_loss(policy, batch["policy"]) + value_loss(win_logits, batch["win"], batch["mask"])
+                + score_loss(score, batch["score"], batch["mask"]))
+
+    start = loss().item()
+    for _ in range(60):
+        opt.zero_grad()
+        lv = loss()
+        lv.backward()
+        opt.step()
+    assert loss().item() < 0.7 * start
+
+
+def test_checkpoint_and_bot_play_full_game(tmp_path):
+    torch.manual_seed(0)
+    path = str(tmp_path / "net.pt")
+    save_checkpoint(path, PsNet(TINY), iteration=3)
+    model, data = load_checkpoint(path)
+    assert data["iteration"] == 3 and model.config == TINY
+    for players in (2, 4):
+        bots = [AzBot(path, seed=i + 1, simulations=12, leaves=4, threads=0) for i in range(players)]
+        game = ps_engine.Game(players)
+        while game.phase != "game_over":
+            action = bots[game.current_player].choose(game)
+            assert action in game.legal_actions()
+            game.apply(action)
+
+
+def test_bot_spec():
+    from tools.bots import make_bot
+
+    with pytest.raises(ValueError):
+        make_bot("az:does/not/exist.pt", 1)

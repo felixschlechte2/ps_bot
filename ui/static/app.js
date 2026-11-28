@@ -513,6 +513,7 @@ function openNewGameDialog() {
   $("sel-revolutions").value = String(state.settings.revolutions);
   $("chk-restriction").checked = state.settings.shadow_restriction;
   $("inp-iterations").value = String(state.settings.mcts_iterations);
+  $("inp-az-sims").value = String(state.settings.az_simulations);
   renderSeatInputs(state.settings.seats);
   dlg.showModal();
 }
@@ -543,6 +544,7 @@ function startNewGame() {
     revolutions: Number($("sel-revolutions").value),
     shadow_restriction: $("chk-restriction").checked,
     mcts_iterations: Number($("inp-iterations").value),
+    az_simulations: Number($("inp-az-sims").value),
     seats,
   });
 }
@@ -584,6 +586,7 @@ function initTexts() {
   $("lbl-revolutions").textContent = DE.revolutions;
   $("lbl-restriction").textContent = DE.shadowRestriction;
   $("lbl-iterations").textContent = DE.mctsIterations;
+  $("lbl-az-sims").textContent = DE.azSimulations;
   $("lbl-analysis").textContent = DE.botAnalysis;
   $("btn-analyse").textContent = DE.analyse;
   $("legend").textContent = DE.boardLegend;

@@ -24,6 +24,8 @@ class NewGameRequest(BaseModel):
     shadow_restriction: bool = False
     seats: list[str] = ["human", "mcts"]
     mcts_iterations: int = 5000
+    az_checkpoint: str = "latest"
+    az_simulations: int = 200
 
 
 class ActionRequest(BaseModel):
