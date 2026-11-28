@@ -187,6 +187,7 @@ nb::dict mcts_stats(const Mcts& m) {
     children.append(cd);
   }
   d["children"] = children;
+  d["win_chances"] = st.win_chances;
   return d;
 }
 

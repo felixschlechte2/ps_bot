@@ -113,3 +113,19 @@ def test_mcts_seat_plays_and_reports_analysis(client):
 
     res = client.post("/api/new", json={"num_players": 2, "seats": ["mcts", "mcts"], "mcts_iterations": 5})
     assert res.status_code == 400
+
+
+def test_win_chances_from_bot_and_analysis(client):
+    s = new_game(client, ["human", "mcts"], mcts_iterations=300)
+    assert s["win_chances"] is None
+    while s["phase"] == "setup":
+        s = client.post("/api/action", json={"action": s["legal"][0]["id"]}).json() \
+            if s["current_seat"] == "human" else client.post("/api/bot_step").json()
+    s = client.post("/api/analyse").json()
+    wc = s["win_chances"]
+    assert wc["source"] == "analysis" and wc["player"] == s["current_player"]
+    assert len(wc["values"]) == 2 and sum(wc["values"]) == pytest.approx(1, abs=0.01)
+    assert wc["top"] and wc["move"] == len(s["log"])
+
+    s = client.post("/api/undo", json={"to_human": True}).json()
+    assert s["win_chances"] is None

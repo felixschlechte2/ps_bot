@@ -224,6 +224,13 @@ void Mcts::fill_stats(int iterations, double elapsed_ms) {
                    [](const MctsChildStats& a, const MctsChildStats& b) {
                      return a.visits != b.visits ? a.visits > b.visits : a.value > b.value;
                    });
+  stats_.win_chances.clear();
+  for (int i = 0; i < r.num_children; ++i) {
+    const Node& c = nodes_[r.first_child + i];
+    if (c.action != stats_.children.front().action || c.visits == 0) continue;
+    for (int p = 0; p < root_state_.num_players; ++p)
+      stats_.win_chances.push_back(c.value_sum[p] / c.visits);
+  }
 }
 
 }  // namespace ps

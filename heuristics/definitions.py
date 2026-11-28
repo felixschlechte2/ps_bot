@@ -12,6 +12,9 @@ Two kinds of heuristics are supported.
      - a dict {round: weight}:     keyframes; straight lines between the given
                                    rounds, the first/last value is held before/after
        e.g. "seeds_on_board": {1: 0.8, 12: 0.8, 14: 0.4, 15: 0.0}
+     - a function of t:            t = game progress, 0 in round 1 and 1 in
+                                   round 18 (t = (round - 1) / 17)
+       e.g. "tokens": lambda t: min(1, 1.6 * t)
    Rounds are numbered 1..18 as in a normal game. In the advanced variant with
    24 rounds, weights follow the rounds left (round 18 = last round), and the
    6 extra early rounds use the round-1 weights.

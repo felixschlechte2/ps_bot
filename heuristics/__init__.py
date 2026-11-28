@@ -40,15 +40,24 @@ class Heuristic:
         return self.weights[NORMAL_ROUNDS - round_number]
 
 
+def game_time(round_number: float) -> float:
+    """t in [0, 1]: 0 in round 1, 1 in round 18 (round 10 is t = 9/17 = 0.53)."""
+    r = max(1.0, min(float(NORMAL_ROUNDS), round_number))
+    return (r - 1) / (NORMAL_ROUNDS - 1)
+
+
 def weight_at(weight, round_number: float) -> float:
     """Weight in a round of the 18-round game. Rounds before 1 (the extra
     revolution of the advanced variant) use the round-1 weight.
 
     weight: a number (all rounds), a pair (round 1, round 18) interpolated
-    linearly, or a dict {round: weight} interpolated linearly between the given
-    rounds (before the first / after the last given round the value is held).
+    linearly, a dict {round: weight} interpolated linearly between the given
+    rounds (before the first / after the last given round the value is held),
+    or a function of t = game progress (t = 0 in round 1, t = 1 in round 18).
     """
     r = max(1.0, min(float(NORMAL_ROUNDS), round_number))
+    if callable(weight):
+        return float(weight(game_time(r)))
     if isinstance(weight, (int, float)):
         return float(weight)
     if isinstance(weight, (tuple, list)):
@@ -69,7 +78,7 @@ def weight_at(weight, round_number: float) -> float:
             if r <= r1:
                 return w0 + (w1 - w0) * (r - r0) / (r1 - r0)
         return points[-1][1]
-    raise ValueError(f"unsupported weight {weight!r}: use a number, a pair or a dict")
+    raise ValueError(f"unsupported weight {weight!r}: use a number, a pair, a dict or a function of t")
 
 
 def get(name: str) -> Heuristic:
