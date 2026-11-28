@@ -31,6 +31,13 @@ enum Feature : int {
   kPlayerBoardPieces,   // pieces still to buy on the player board
   kShadowedTreesNext,   // own trees without light at the next sun position
   kRoundsLeft,          // same for every player; for phase-dependent formulas
+  // Harvest timing. A piece needs one own turn per remaining step (a space can
+  // be used once per turn): seed 4 turns, small 3, medium 2, large 1.
+  kTurnsLeft,           // own turns still to come, including the current one
+  kHarvestableTrees,    // own pieces that can still be harvested in time
+  kHarvestableLightNeeded,  // light to grow and harvest all of those
+  kHarvestableValue,    // token points they would bring (tokens left, richest soil first)
+  kDeadPieces,          // own pieces that can no longer be harvested
   kNumFeatures
 };
 
@@ -40,6 +47,8 @@ inline constexpr std::array<const char*, kNumFeatures> kFeatureNames = {
     "large_on_board", "pieces_on_board", "board_leaves",      "large_leaves",
     "harvest_value",  "available_seeds", "available_small",   "available_medium",
     "available_large", "player_board_pieces", "shadowed_trees_next", "rounds_left",
+    "turns_left",     "harvestable_trees", "harvestable_light_needed", "harvestable_value",
+    "dead_pieces",
 };
 
 using FeatureVector = std::array<double, kNumFeatures>;

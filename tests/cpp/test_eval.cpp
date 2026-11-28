@@ -65,15 +65,56 @@ void test_shadow_features() {
   CHECK_EQ(f[1][kShadowedTreesNext], 0);
 }
 
-void test_linear_eval_interpolates() {
+void test_linear_eval_per_round() {
   LinearEval e;
-  e.start[kTokens] = 1.0;
-  e.end[kTokens] = 3.0;
+  for (int k = 0; k < kMaxRounds; ++k) e.weights[k][kTokens] = k + 1;  // = rounds left
   FeatureVector f{};
   f[kTokens] = 10;
-  CHECK(e.value(f, 0.0) == 10.0);
-  CHECK(e.value(f, 0.5) == 20.0);
-  CHECK(e.value(f, 1.0) == 30.0);
+  CHECK(e.value(f, 1) == 10.0);
+  CHECK(e.value(f, 3) == 30.0);
+  CHECK(e.value(f, kMaxRounds) == 10.0 * kMaxRounds);
+  CHECK(e.value(f, 0) == 10.0);  // clamped
+
+  const RulesConfig cfg = default_config(2);
+  State s = new_game(cfg);
+  CHECK_EQ(rounds_left(s, cfg), 18);  // setup counts as the full game
+  s.phase = Phase::kLifeCycle;
+  s.round = 17;
+  CHECK_EQ(rounds_left(s, cfg), 1);
+}
+
+void test_harvest_timing_features() {
+  const RulesConfig cfg = default_config(2);
+  State s = life_cycle_state(cfg);
+  // 2 rounds left, player 0 to move: 2 own turns, player 1 also 2.
+  s.round = static_cast<std::uint8_t>(cfg.num_rounds() - 2);
+  place(s, kCenter, 0, kLarge);                         // 1 turn needed
+  place(s, cell_index(kBoard, 1, 0), 0, kMedium);       // 2 turns needed
+  place(s, cell_index(kBoard, 2, 0), 0, kSmall);        // 3 turns: too late
+  place(s, cell_index(kBoard, 3, 0), 0, kSeed);         // 4 turns: too late
+  AllFeatures f;
+  compute_features(s, cfg, f);
+  CHECK_EQ(f[0][kTurnsLeft], 2);
+  CHECK_EQ(f[0][kHarvestableTrees], 2);
+  CHECK_EQ(f[0][kDeadPieces], 2);
+  CHECK_EQ(f[0][kHarvestableLightNeeded], 4 + 7);
+  // Center (4 leaves -> 3-leaf pile in 2-player games) 19, ring 1 (3 leaves) 18.
+  CHECK_EQ(f[0][kHarvestableValue], 19 + 18);
+
+  // Using the medium tree this turn costs it the current turn.
+  s.locked |= CellMask{1} << cell_index(kBoard, 1, 0);
+  compute_features(s, cfg, f);
+  CHECK_EQ(f[0][kHarvestableTrees], 1);
+  CHECK_EQ(f[0][kDeadPieces], 3);
+
+  // After player 0 ended the turn, they have one turn less than player 1.
+  s.locked = 0;
+  s.current_player = 1;
+  s.turns_done = 1;
+  compute_features(s, cfg, f);
+  CHECK_EQ(f[0][kTurnsLeft], 1);
+  CHECK_EQ(f[1][kTurnsLeft], 2);
+  CHECK_EQ(f[0][kHarvestableTrees], 1);
 }
 
 void test_greedy_takes_points() {
@@ -83,8 +124,8 @@ void test_greedy_takes_points() {
   s.players[0].light = 4;
   place(s, kCenter, 0, kLarge);
   LinearEval score_only;
-  score_only.start[kTokens] = score_only.end[kTokens] = 1.0;
-  score_only.start[kLightEndPoints] = score_only.end[kLightEndPoints] = 1.0;
+  score_only.set_constant(kTokens, 1.0);
+  score_only.set_constant(kLightEndPoints, 1.0);
   std::uint64_t rng = 1;
   ActionList scratch;
   CHECK_EQ(greedy_action(s, cfg, score_only, rng, scratch), harvest_action(kCenter));
@@ -100,7 +141,7 @@ void test_mcts_with_evaluator() {
   s.players[1].score = 10;
 
   LinearEval score_only;
-  score_only.start[kTokens] = score_only.end[kTokens] = 1.0;
+  score_only.set_constant(kTokens, 1.0);
   for (int rounds : {-1, 0, 1}) {
     for (double greedy : {0.0, 0.5}) {
       MctsConfig mc;
@@ -119,9 +160,11 @@ void test_greedy_full_games() {
   for (int n = 2; n <= 4; ++n) {
     const RulesConfig cfg = default_config(n);
     LinearEval e;
-    e.start[kTokens] = e.end[kTokens] = 1.0;
-    e.start[kIncomeNext3] = 1.0;
-    e.start[kAvailableSeeds] = 0.5;
+    e.set_constant(kTokens, 1.0);
+    for (int k = 6; k < kMaxRounds; ++k) {  // early game only
+      e.weights[k][kIncomeNext3] = 1.0;
+      e.weights[k][kAvailableSeeds] = 0.5;
+    }
     std::uint64_t rng = 7;
     ActionList scratch, legal;
     State s = new_game(cfg);
@@ -141,7 +184,8 @@ void test_greedy_full_games() {
 int main() {
   test_features();
   test_shadow_features();
-  test_linear_eval_interpolates();
+  test_linear_eval_per_round();
+  test_harvest_timing_features();
   test_greedy_takes_points();
   test_mcts_with_evaluator();
   test_greedy_full_games();

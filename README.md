@@ -58,6 +58,9 @@ Bot specs are documented in `tools/bots.py`, e.g. `random`, `greedy:basic`,
 
 Define your own in `heuristics/definitions.py`: weight tables over position
 features (fast, usable in greedy and MCTS) or Python functions (greedy only).
+Weights can change over the game: a number, a pair (round 1, round 18) or
+keyframes like `{1: 0.8, 12: 0.8, 15: 0.0}`. Show a heuristic's weights per
+round with `.venv/bin/python -m heuristics <name>`.
 MCTS can use a heuristic for rollouts (`greedy=<p>`) and/or to score positions
 after a few rounds instead of playing to the end (`rounds=<n>`).
 

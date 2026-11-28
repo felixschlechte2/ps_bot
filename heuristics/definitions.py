@@ -5,9 +5,17 @@
 Two kinds of heuristics are supported.
 
 1. Weight tables (fast, usable everywhere: greedy bot, MCTS rollouts, MCTS
-   leaf evaluation). Map feature names to weights; a weight can be a number or
-   a pair (weight in the first round, weight in the last round) that is
-   interpolated linearly in between. Unlisted features have weight 0.
+   leaf evaluation). Map feature names to weights. Unlisted features have
+   weight 0. A weight can be
+     - a number:                   the same in every round
+     - a pair (round 1, round 18): a straight line from the first to the last round
+     - a dict {round: weight}:     keyframes; straight lines between the given
+                                   rounds, the first/last value is held before/after
+       e.g. "seeds_on_board": {1: 0.8, 12: 0.8, 14: 0.4, 15: 0.0}
+   Rounds are numbered 1..18 as in a normal game. In the advanced variant with
+   24 rounds, weights follow the rounds left (round 18 = last round), and the
+   6 extra early rounds use the round-1 weights.
+   Show the resulting weights per round:  .venv/bin/python -m heuristics <name>
 
 2. Python functions (flexible, but slow: only for the greedy bot). Signature:
    fn(f: dict[str, float], progress: float) -> float, where `f` holds the
@@ -31,6 +39,14 @@ Available features (see engine/include/ps/features.hpp):
     player_board_pieces  pieces still to buy on the player board
     shadowed_trees_next  own trees without light at the next sun position
     rounds_left          same for every player (useful in Python functions)
+    Harvest timing (one action per space and turn, so a piece needs one own
+    turn per remaining step: seed 4 turns, small 3, medium 2, large 1):
+    turns_left           own turns still to come, including the current one
+    harvestable_trees    own pieces that can still be harvested in time
+    harvestable_light_needed  light to grow and harvest all of those
+    harvestable_value    token points they would bring (tokens still left,
+                         richest soil first; ignores what opponents take)
+    dead_pieces          own pieces that can no longer be harvested
 """
 
 HEURISTICS = {

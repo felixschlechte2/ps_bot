@@ -150,13 +150,18 @@ struct Game {
   }
 };
 
-LinearEval make_eval(const std::vector<double>& start, const std::vector<double>& end) {
-  if (start.size() != kNumFeatures || end.size() != kNumFeatures)
-    throw std::invalid_argument("weights need one entry per feature (" +
-                                std::to_string(kNumFeatures) + ")");
+// table[k] = weights (one per feature) when k + 1 rounds are left.
+LinearEval make_eval(const std::vector<std::vector<double>>& table) {
+  if (table.size() != kMaxRounds)
+    throw std::invalid_argument("weight table needs " + std::to_string(kMaxRounds) +
+                                " rows (one per number of rounds left)");
   LinearEval e;
-  std::copy(start.begin(), start.end(), e.start.begin());
-  std::copy(end.begin(), end.end(), e.end.begin());
+  for (int k = 0; k < kMaxRounds; ++k) {
+    if (table[k].size() != kNumFeatures)
+      throw std::invalid_argument("each row needs one weight per feature (" +
+                                  std::to_string(kNumFeatures) + ")");
+    std::copy(table[k].begin(), table[k].end(), e.weights[k].begin());
+  }
   return e;
 }
 
@@ -205,6 +210,7 @@ NB_MODULE(ps_engine, m) {
   {
     std::vector<std::string> names(kFeatureNames.begin(), kFeatureNames.end());
     m.attr("FEATURE_NAMES") = names;
+    m.attr("MAX_ROUNDS") = kMaxRounds;
   }
   m.def("describe_action", &describe_action);
   m.def("cell_coord", [](int c) {
@@ -218,8 +224,8 @@ NB_MODULE(ps_engine, m) {
           [](Mcts* self, int iterations, double time_limit_ms, double exploration,
              double rollout_end_turn_prob, double score_weight, double score_scale,
              bool reuse_tree, std::uint64_t seed,
-             std::optional<std::vector<double>> eval_start,
-             std::optional<std::vector<double>> eval_end, double rollout_greedy_prob,
+             std::optional<std::vector<std::vector<double>>> eval_weights,
+             double rollout_greedy_prob,
              int rollout_rounds, double eval_scale) {
             MctsConfig c;
             c.iterations = iterations;
@@ -230,9 +236,9 @@ NB_MODULE(ps_engine, m) {
             c.score_scale = score_scale;
             c.reuse_tree = reuse_tree;
             c.seed = seed;
-            if (eval_start || eval_end) {
+            if (eval_weights) {
               c.use_evaluator = true;
-              c.evaluator = make_eval(eval_start.value_or(*eval_end), eval_end.value_or(*eval_start));
+              c.evaluator = make_eval(*eval_weights);
             } else if (rollout_greedy_prob > 0 || rollout_rounds >= 0) {
               throw std::invalid_argument("rollout_greedy_prob / rollout_rounds need eval weights");
             }
@@ -245,7 +251,7 @@ NB_MODULE(ps_engine, m) {
           nb::arg("exploration") = 1.0, nb::arg("rollout_end_turn_prob") = 0.0,
           nb::arg("score_weight") = 0.0, nb::arg("score_scale") = 20.0,
           nb::arg("reuse_tree") = true, nb::arg("seed") = 1,
-          nb::arg("eval_start") = nb::none(), nb::arg("eval_end") = nb::none(),
+          nb::arg("eval_weights") = nb::none(),
           nb::arg("rollout_greedy_prob") = 0.0, nb::arg("rollout_rounds") = -1,
           nb::arg("eval_scale") = 10.0)
       .def(
@@ -261,11 +267,10 @@ NB_MODULE(ps_engine, m) {
   nb::class_<Greedy>(m, "Greedy")
       .def(
           "__init__",
-          [](Greedy* self, const std::vector<double>& start, std::optional<std::vector<double>> end,
-             std::uint64_t seed) {
-            new (self) Greedy{make_eval(start, end.value_or(start)), seed ? seed : 1, {}};
+          [](Greedy* self, const std::vector<std::vector<double>>& weights, std::uint64_t seed) {
+            new (self) Greedy{make_eval(weights), seed ? seed : 1, {}};
           },
-          nb::arg("start"), nb::arg("end") = nb::none(), nb::arg("seed") = 1)
+          nb::arg("weights"), nb::arg("seed") = 1)
       .def("choose", [](Greedy& g, const Game& game) {
         if (game.state.phase == Phase::kGameOver) throw std::invalid_argument("game is over");
         return static_cast<int>(greedy_action(game.state, game.cfg, g.eval, g.rng, g.scratch));

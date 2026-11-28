@@ -55,7 +55,7 @@ class GreedyBot:
     """C++ greedy bot for weight-table heuristics."""
 
     def __init__(self, heuristic: heuristics.Heuristic, seed: int):
-        self.greedy = ps_engine.Greedy(heuristic.start, heuristic.end, seed=seed)
+        self.greedy = ps_engine.Greedy(heuristic.weights, seed=seed)
 
     def choose(self, game: ps_engine.Game) -> int:
         return self.greedy.choose(game)
@@ -124,7 +124,7 @@ def make_bot(spec: str, seed: int):
                 h = heuristics.get(value)
                 if not h.is_linear:
                     raise ValueError("MCTS needs a weight-table heuristic, not a Python function")
-                kwargs["eval_start"], kwargs["eval_end"] = h.start, h.end
+                kwargs["eval_weights"] = h.weights
             else:
                 kwargs[MCTS_ALIASES.get(key, key)] = parse_value(value)
         if "time_limit_ms" in kwargs and "iterations" not in kwargs:

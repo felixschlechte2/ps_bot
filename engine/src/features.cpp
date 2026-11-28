@@ -30,6 +30,32 @@ void income_at(const State& s, int sun, std::array<int, kMaxPlayers>& income,
   }
 }
 
+// Token points for harvesting trees on soils with the given leaf counts, taking
+// tokens from a copy of the piles (richest soil first).
+double token_value(const State& s, const RulesConfig& cfg,
+                   const std::array<int, kNumLeafTypes + 1>& trees_by_leaves) {
+  std::array<std::uint8_t, kNumLeafTypes> taken = s.pile_taken;
+  double value = 0;
+  for (int leaves = kNumLeafTypes; leaves >= 1; --leaves) {
+    for (int t = 0; t < trees_by_leaves[leaves]; ++t) {
+      int pile = leaves - 1;
+      while (pile >= 0 && taken[pile] >= cfg.pile_size[pile]) --pile;
+      value += pile >= 0 ? cfg.piles[pile][taken[pile]++] : cfg.empty_pile_bonus;
+    }
+  }
+  return value;
+}
+
+// Own turns player p still gets, including the current round if p has not
+// finished their turn in it yet.
+int turns_left(const State& s, const RulesConfig& cfg, int p) {
+  if (s.phase == Phase::kGameOver) return 0;
+  if (s.phase == Phase::kSetup) return cfg.num_rounds();
+  const int position = (p - s.first_player + s.num_players) % s.num_players;
+  const bool finished = position < s.turns_done;
+  return cfg.num_rounds() - s.round - (finished ? 1 : 0);
+}
+
 }  // namespace
 
 void compute_features(const State& s, const RulesConfig& cfg, AllFeatures& out) {
@@ -38,6 +64,15 @@ void compute_features(const State& s, const RulesConfig& cfg, AllFeatures& out) 
 
   // Board counts.
   std::array<std::array<int, kNumLeafTypes + 1>, kMaxPlayers> large_by_leaves{};
+  std::array<std::array<int, kNumLeafTypes + 1>, kMaxPlayers> harvestable_by_leaves{};
+  std::array<int, kMaxPlayers> turns{};
+  for (int p = 0; p < n; ++p) turns[p] = turns_left(s, cfg, p);
+  // Light to take a piece of each size to a harvest: remaining grows + harvest.
+  std::array<int, kNumSizes> light_to_harvest{};
+  for (int size = 0; size < kNumSizes; ++size) {
+    light_to_harvest[size] = cfg.harvest_cost;
+    for (int k = size; k < kLarge; ++k) light_to_harvest[size] += cfg.grow_cost[k];
+  }
   for (CellMask m = s.occupied; m; m &= m - 1) {
     const int c = std::countr_zero(m);
     const int p = piece_owner(s.cells[c]);
@@ -50,6 +85,15 @@ void compute_features(const State& s, const RulesConfig& cfg, AllFeatures& out) 
     if (size == kLarge) {
       f[kLargeLeaves] += leaves;
       ++large_by_leaves[p][leaves];
+    }
+    // A piece already used this turn by the player to move loses this turn.
+    const bool used = p == s.current_player && s.phase == Phase::kLifeCycle && (s.locked >> c & 1);
+    if (kNumSizes - size <= turns[p] - (used ? 1 : 0)) {
+      f[kHarvestableTrees] += 1;
+      f[kHarvestableLightNeeded] += light_to_harvest[size];
+      ++harvestable_by_leaves[p][leaves];
+    } else {
+      f[kDeadPieces] += 1;
     }
   }
 
@@ -81,19 +125,10 @@ void compute_features(const State& s, const RulesConfig& cfg, AllFeatures& out) 
       f[kPlayerBoardPieces] += ps.on_player_board[k];
     }
     f[kRoundsLeft] = rounds_left;
-
-    // Harvest value: take tokens for own large trees, richest soil first, from
-    // a copy of the piles (ignores what opponents take first).
-    std::array<std::uint8_t, kNumLeafTypes> taken = s.pile_taken;
-    double value = 0;
-    for (int leaves = kNumLeafTypes; leaves >= 1; --leaves) {
-      for (int t = 0; t < large_by_leaves[p][leaves]; ++t) {
-        int pile = leaves - 1;
-        while (pile >= 0 && taken[pile] >= cfg.pile_size[pile]) --pile;
-        value += pile >= 0 ? cfg.piles[pile][taken[pile]++] : cfg.empty_pile_bonus;
-      }
-    }
-    f[kHarvestValue] = value;
+    f[kTurnsLeft] = turns[p];
+    // Token values ignore what opponents take first.
+    f[kHarvestValue] = token_value(s, cfg, large_by_leaves[p]);
+    f[kHarvestableValue] = token_value(s, cfg, harvestable_by_leaves[p]);
   }
 }
 
