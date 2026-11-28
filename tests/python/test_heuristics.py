@@ -23,19 +23,44 @@ def test_all_defined_heuristics_load():
     for name in HEURISTICS:
         h = heuristics.get(name)
         if h.is_linear:
-            assert len(h.start) == len(h.end) == len(ps_engine.FEATURE_NAMES)
+            assert len(h.weights) == ps_engine.MAX_ROUNDS
+            assert all(len(row) == len(ps_engine.FEATURE_NAMES) for row in h.weights)
 
 
-def test_weights_and_phase_pairs():
-    HEURISTICS["_test"] = {"tokens": 2.0, "light": (1.0, 0.0)}
+def test_numbers_pairs_and_keyframes():
+    HEURISTICS["_test"] = {
+        "tokens": 2.0,
+        "light": (1.0, 0.0),
+        "seeds_on_board": {1: 0.8, 12: 0.8, 14: 0.4, 15: 0.0},
+    }
     try:
         h = heuristics.get("_test")
-        i_tokens = heuristics.FEATURES.index("tokens")
-        i_light = heuristics.FEATURES.index("light")
-        assert h.start[i_tokens] == h.end[i_tokens] == 2.0
-        assert (h.start[i_light], h.end[i_light]) == (1.0, 0.0)
+        i = {name: heuristics.FEATURES.index(name) for name in ("tokens", "light", "seeds_on_board")}
+        at = lambda r, name: h.weights_at_round(r)[i[name]]  # noqa: E731
+        assert all(at(r, "tokens") == 2.0 for r in range(1, 19))
+        assert at(1, "light") == 1.0 and at(18, "light") == 0.0
+        assert at(10, "light") == pytest.approx(1 - 9 / 17)
+        assert at(1, "seeds_on_board") == at(12, "seeds_on_board") == 0.8
+        assert at(13, "seeds_on_board") == pytest.approx(0.6)
+        assert at(14, "seeds_on_board") == pytest.approx(0.4)
+        assert at(15, "seeds_on_board") == at(18, "seeds_on_board") == 0.0
+        # Table rows are indexed by rounds left: row 0 = last round. The extra
+        # rounds of a 24-round game use the round-1 weights.
+        assert h.weights[0][i["light"]] == 0.0
+        assert h.weights[17][i["light"]] == 1.0
+        assert h.weights[23][i["seeds_on_board"]] == 0.8
     finally:
         del HEURISTICS["_test"]
+
+
+@pytest.mark.parametrize("weight", [{}, {0: 1.0}, {19: 1.0}, (1.0, 2.0, 3.0), "high"])
+def test_invalid_weights_are_rejected(weight):
+    HEURISTICS["_bad_weight"] = {"tokens": weight}
+    try:
+        with pytest.raises(ValueError):
+            heuristics.get("_bad_weight")
+    finally:
+        del HEURISTICS["_bad_weight"]
 
 
 def test_unknown_names_are_rejected():

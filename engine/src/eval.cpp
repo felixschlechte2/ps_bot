@@ -19,11 +19,20 @@ std::uint64_t next_random(std::uint64_t& s) {
 
 }  // namespace
 
-double LinearEval::value(const FeatureVector& f, double progress) const {
+void LinearEval::set_constant(int feature, double w) {
+  for (FeatureVector& row : weights) row[feature] = w;
+}
+
+double LinearEval::value(const FeatureVector& f, int rounds_left) const {
+  const FeatureVector& w = weights[std::clamp(rounds_left, 1, kMaxRounds) - 1];
   double v = 0;
-  for (int i = 0; i < kNumFeatures; ++i)
-    v += ((1 - progress) * start[i] + progress * end[i]) * f[i];
+  for (int i = 0; i < kNumFeatures; ++i) v += w[i] * f[i];
   return v;
+}
+
+int rounds_left(const State& s, const RulesConfig& cfg) {
+  const int left = s.phase == Phase::kSetup ? cfg.num_rounds() : cfg.num_rounds() - s.round;
+  return std::clamp(left, 1, kMaxRounds);
 }
 
 double game_progress(const State& s, const RulesConfig& cfg) {
@@ -42,8 +51,8 @@ void relative_values(const State& s, const RulesConfig& cfg, const LinearEval& e
   } else {
     AllFeatures f;
     compute_features(s, cfg, f);
-    const double progress = game_progress(s, cfg);
-    for (int p = 0; p < s.num_players; ++p) v[p] = eval.value(f[p], progress);
+    const int left = rounds_left(s, cfg);
+    for (int p = 0; p < s.num_players; ++p) v[p] = eval.value(f[p], left);
   }
   out.fill(0);
   for (int p = 0; p < s.num_players; ++p) {
