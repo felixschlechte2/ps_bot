@@ -38,3 +38,37 @@ def play_games(pool: ps_engine.SelfPlayPool, evaluator, games: int, buffers: Bat
         logits, wins = evaluator(cells, players, glob, mask)
         pool.deliver(logits, wins)
     return pool.take_samples()
+
+
+def play_games_pipelined(pools: list, evaluator, games: int, buffers: list[BatchBuffers]) -> dict:
+    """Like play_games with two pools: while the GPU evaluates one pool's batch,
+    the CPU prepares the other one. Needs an evaluator with submit()/result()."""
+    a, b = pools
+    ba, bb = buffers
+
+    def prepare_and_submit(pool, buf):
+        n = pool.prepare()
+        cells, players, glob, mask = buf.views(n)
+        pool.encode_pending(cells, players, glob, mask)
+        return evaluator.submit(cells, players, glob, mask) if n else None
+
+    def deliver(pool, handle):
+        if handle is not None:
+            pool.deliver(*evaluator.result(handle))
+
+    target = a.games_finished + b.games_finished + games
+    handle_a = prepare_and_submit(a, ba)
+    while a.games_finished + b.games_finished < target:
+        handle_b = prepare_and_submit(b, bb)  # CPU work while the GPU runs batch a
+        deliver(a, handle_a)
+        handle_a = prepare_and_submit(a, ba)  # CPU work while the GPU runs batch b
+        deliver(b, handle_b)
+    deliver(a, handle_a)  # never leave leaves waiting in a pool
+    sa, sb = a.take_samples(), b.take_samples()
+    return {key: _join(key, sa[key], sb[key]) for key in sa}
+
+
+def _join(key, x, y):
+    if key == "policy_offsets":  # offsets of the second part continue after the first
+        return np.concatenate([x, y[1:] + x[-1]])
+    return np.concatenate([x, y])

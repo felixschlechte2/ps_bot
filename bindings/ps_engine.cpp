@@ -144,6 +144,8 @@ struct Game {
 
   double progress() const { return game_progress(state, cfg); }
 
+  nb::bytes state_bytes() const { return nb::bytes(reinterpret_cast<const char*>(&state), sizeof(State)); }
+
   std::vector<int> winners() const {
     const int mask = winners_mask(state, cfg);
     std::vector<int> out;
@@ -264,7 +266,7 @@ nb::dict samples_to_numpy(std::vector<TrainingSample>&& samples) {
   const std::size_t n = samples.size();
   std::vector<std::uint8_t> states(n * sizeof(State));
   std::vector<std::uint8_t> revolutions(n), restriction(n);
-  std::vector<float> win(n * kMaxPlayers), score(n * kMaxPlayers);
+  std::vector<float> win(n * kMaxPlayers), score(n * kMaxPlayers), search(n * kMaxPlayers);
   std::vector<std::int64_t> offsets(n + 1, 0);
   std::vector<std::int16_t> actions;
   std::vector<float> probs;
@@ -276,6 +278,7 @@ nb::dict samples_to_numpy(std::vector<TrainingSample>&& samples) {
     for (int k = 0; k < kMaxPlayers; ++k) {
       win[i * kMaxPlayers + k] = t.win_share[k];
       score[i * kMaxPlayers + k] = t.score[k];
+      search[i * kMaxPlayers + k] = t.search_value[k];
     }
     for (const auto& [a, p] : t.policy) {
       actions.push_back(static_cast<std::int16_t>(a));
@@ -290,6 +293,7 @@ nb::dict samples_to_numpy(std::vector<TrainingSample>&& samples) {
   d["shadow_restriction"] = to_numpy(std::move(restriction), {n});
   d["win_share"] = to_numpy(std::move(win), {n, static_cast<std::size_t>(kMaxPlayers)});
   d["score"] = to_numpy(std::move(score), {n, static_cast<std::size_t>(kMaxPlayers)});
+  d["search_value"] = to_numpy(std::move(search), {n, static_cast<std::size_t>(kMaxPlayers)});
   d["policy_offsets"] = to_numpy(std::move(offsets), {n + 1});
   d["policy_actions"] = to_numpy(std::move(actions), {m});
   d["policy_probs"] = to_numpy(std::move(probs), {m});
@@ -329,7 +333,7 @@ void bind_alphazero(nb::module_& m) {
           [](SelfPlayPool* self, int parallel_games, std::vector<int> player_counts, int revolutions,
              bool shadow_restriction, int temperature_moves, double temperature, int leaves_per_game,
              int simulations, double c_puct, double fpu_reduction, double dirichlet_alpha_total,
-             double dirichlet_eps, std::uint64_t seed) {
+             double dirichlet_eps, std::uint64_t seed, double full_search_prob, int fast_simulations) {
             for (int n : player_counts)
               if (n < kMinPlayers || n > kMaxPlayers) throw std::invalid_argument("player counts must be 2..4");
             SelfPlayConfig c;
@@ -343,6 +347,8 @@ void bind_alphazero(nb::module_& m) {
             c.search = make_az_config(simulations, c_puct, fpu_reduction, dirichlet_alpha_total,
                                       dirichlet_eps, true);
             c.seed = seed;
+            c.full_search_prob = full_search_prob;
+            c.fast_simulations = fast_simulations;
             new (self) SelfPlayPool(c);
           },
           nb::arg("parallel_games") = 64, nb::arg("player_counts") = std::vector<int>{2},
@@ -350,7 +356,8 @@ void bind_alphazero(nb::module_& m) {
           nb::arg("temperature_moves") = 30, nb::arg("temperature") = 1.0,
           nb::arg("leaves_per_game") = 1, nb::arg("simulations") = 200, nb::arg("c_puct") = 1.25,
           nb::arg("fpu_reduction") = 0.1, nb::arg("dirichlet_alpha_total") = 10.0,
-          nb::arg("dirichlet_eps") = 0.25, nb::arg("seed") = 1)
+          nb::arg("dirichlet_eps") = 0.25, nb::arg("seed") = 1, nb::arg("full_search_prob") = 1.0,
+          nb::arg("fast_simulations") = 64)
       .def("prepare", &SelfPlayPool::prepare, nb::call_guard<nb::gil_scoped_release>())
       .def("encode_pending",
            [](const SelfPlayPool& pool, FloatArray cells, FloatArray players, FloatArray global, FloatArray mask) {
@@ -498,6 +505,7 @@ NB_MODULE(ps_engine, m) {
       .def("winners", &Game::winners)
       .def("features", &Game::features)
       .def("progress", &Game::progress)
+      .def("state_bytes", &Game::state_bytes)
       .def("shadow_heights", &Game::shadow_heights)
       .def("buy_price", &Game::buy_price)
       .def("rules", &Game::rules)

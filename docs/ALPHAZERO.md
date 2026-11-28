@@ -37,8 +37,11 @@ following AlphaZero. Code: `engine/include/ps/encode.hpp`, `engine/include/ps/az
   seats** gives win chances that sum to 1. The search keeps one value per
   player and each player maximizes their own (max-n), as in the plain MCTS.
 - Player count, number of rounds and the remaining scoring tokens are inputs,
-  so the network can tell the situations apart. `--player-counts 2,3,4` mixes
-  player counts in self-play; the default trains 2-player games.
+  so the network can tell the situations apart. Self-play and teacher games
+  mix 2, 3 and 4 players by default (`--player-counts`).
+- Evaluation is done per player count: with n players the network takes one
+  (rotating) seat against n - 1 copies of `mcts:1000`; the log reports win
+  rate (fair share 1/n) and Elo for each count (`eval_2p_elo`, ...).
 
 ## Canonical frame
 
@@ -88,6 +91,21 @@ top token value per pile, position of the sun within the revolution.
 - Moves are sampled proportionally to visits for the first `temperature_moves`
   decisions of a game, then the most visited action is played.
 
+## Efficiency tricks
+
+| Trick | Setting | Effect |
+|---|---|---|
+| Warm start with teacher games of MCTS + v1 (`alphazero/bootstrap.py`) | `--init-data`, `--pretrain-steps` | the first network already plays like the teacher; skips the random phase |
+| Playout cap randomization (KataGo) | `--full-search-prob 0.25`, `--simulations`, `--fast-simulations` | only full searches become training samples; fast searches play the other moves (~1.5-2x more learning per GPU hour) |
+| Search values in the value target | `--q-weight 0.3` | target = 0.7 x game result + 0.3 x search win chances; less noise than results alone |
+| Pipelining with two self-play pools | `--pipeline auto` (on for GPUs) | the CPU prepares one batch while the GPU evaluates the other |
+| Mixed precision | automatic | bf16 where supported, fp16 with loss scaling on older GPUs (T4) |
+| Canonical sun rotation, tree reuse, forced moves without search | always | see above |
+
+Not used: mirror images as augmentation (a mirrored board makes the sun run
+backwards, so it is not a symmetry of the game) and Gumbel AlphaZero (its gain
+at very few simulations overlaps with playout cap randomization).
+
 ## Training (`alphazero/train.py`)
 
 Per iteration: self-play until `games_per_iteration` games finished -> add the
@@ -105,9 +123,15 @@ Loss = policy cross-entropy (targets: root visit distribution)
 ```bash
 .venv/bin/pip install -r requirements-train.txt   # see the file for CPU vs GPU
 .venv/bin/python -m alphazero.train --preset smoke --run runs/smoke   # seconds
-.venv/bin/python -m alphazero.train --preset local --run runs/local   # laptop
-python -m alphazero.train --preset cluster --run runs/az1 --device cuda
+# teacher games (CPU, all cores; ~25,000 games/hour on 12 cores)
+.venv/bin/python -m alphazero.bootstrap --games 10000 --out runs/teacher.npz
+python -m alphazero.train --preset cluster --run runs/az1 --device cuda \
+    --init-data runs/teacher.npz --pretrain-steps 3000
 ```
+
+**Google Colab:** `notebooks/colab_train.ipynb` builds the engine, creates or
+loads the teacher data and trains with checkpoints in Google Drive; rerunning
+the notebook after a disconnect resumes the run.
 
 Any preset value can be overridden, e.g. `--simulations 400 --player-counts 2,3,4`.
 Starting again with the same `--run` resumes from the latest checkpoint and the
@@ -136,10 +160,6 @@ In the UI choose "AlphaZero" as a seat; it uses the newest checkpoint under
 
 ## Possible improvements
 
-- Warm start: train the first network on games of MCTS + `v1` to skip the
-  random beginning.
-- Playout cap randomization and policy target pruning (KataGo).
-- Reflection symmetry as data augmentation (the reflection along the sun axis
-  keeps the sun position).
+- Policy target pruning (KataGo).
 - Multi-threaded `prepare()` for very large batches; several self-play
   processes per GPU.

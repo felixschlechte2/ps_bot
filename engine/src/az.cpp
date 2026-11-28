@@ -253,7 +253,7 @@ SelfPlayPool::SelfPlayPool(SelfPlayConfig config) : config_(config), rng_(config
   AzConfig search = config_.search;
   search.add_noise = true;
   for (int i = 0; i < config_.parallel_games; ++i) {
-    games_.push_back(Game{RulesConfig{}, State{}, AzSearch(search, rng_()), 0, {}});
+    games_.push_back(Game{RulesConfig{}, State{}, AzSearch(search, rng_()), 0, true, {}});
     start_game(games_.back());
   }
 }
@@ -267,18 +267,30 @@ void SelfPlayPool::start_game(Game& g) {
   g.state = new_game(g.cfg);
   g.decisions = 0;
   g.samples.clear();
+  begin_decision(g);
   g.search.set_root(g.state, g.cfg);
+}
+
+void SelfPlayPool::begin_decision(Game& g) {
+  g.full = config_.full_search_prob >= 1.0 ||
+           std::uniform_real_distribution<double>(0, 1)(rng_) < config_.full_search_prob;
+  g.search.set_noise(g.full);
 }
 
 void SelfPlayPool::play_move(Game& g) {
   Action a;
   if (g.search.has_choice()) {
-    TrainingSample sample;
-    sample.state = g.state;
-    sample.revolutions = static_cast<std::uint8_t>(g.cfg.revolutions);
-    sample.shadow_restriction = g.cfg.shadow_restriction ? 1 : 0;
-    sample.policy = g.search.visit_policy();
-    g.samples.push_back(std::move(sample));
+    if (g.full) {
+      TrainingSample sample;
+      sample.state = g.state;
+      sample.revolutions = static_cast<std::uint8_t>(g.cfg.revolutions);
+      sample.shadow_restriction = g.cfg.shadow_restriction ? 1 : 0;
+      sample.policy = g.search.visit_policy();
+      const std::vector<double> wc = g.search.win_chances();
+      for (int k = 0; k < g.state.num_players && !wc.empty(); ++k)
+        sample.search_value[k] = static_cast<float>(wc[seat_player(g.state, k)]);
+      g.samples.push_back(std::move(sample));
+    }
     a = g.search.choose(g.decisions < config_.temperature_moves ? config_.temperature : 0.0);
     ++g.decisions;
     ++decisions_;
@@ -292,6 +304,7 @@ void SelfPlayPool::play_move(Game& g) {
     finish_game(g);
     start_game(g);
   } else {
+    begin_decision(g);
     g.search.set_root(g.state, g.cfg);
   }
 }
@@ -314,16 +327,16 @@ void SelfPlayPool::finish_game(Game& g) {
 
 int SelfPlayPool::prepare() {
   pending_.clear();
-  const int sims = config_.search.simulations;
   for (int gi = 0; gi < static_cast<int>(games_.size()); ++gi) {
     Game& g = games_[gi];
     // Play moves until this game needs evaluations again.
     for (int guard = 0; guard < 10000; ++guard) {
-      if (!g.search.has_choice() || g.search.root_visits() >= sims) {
+      const int target = g.full ? config_.search.simulations : config_.fast_simulations;
+      if (!g.search.has_choice() || g.search.root_visits() >= target) {
         play_move(g);
         continue;
       }
-      if (g.search.collect(config_.leaves_per_game, sims) > 0) break;
+      if (g.search.collect(config_.leaves_per_game, target) > 0) break;
     }
     for (int i = 0; i < g.search.num_pending(); ++i) pending_.emplace_back(gi, i);
   }
