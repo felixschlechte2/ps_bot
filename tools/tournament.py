@@ -12,8 +12,14 @@ Examples (from the repository root):
         mcts:3000 --games 200 --out results/eval_vs_plain.json
     .venv/bin/python -m tools.tournament random mcts:300 mcts:1000 greedy:basic --players 4
 
-Bot specs: see tools/bots.py. The first bot is the Elo anchor (default rating
-1000) unless --anchor names another one.
+Bot specs: see tools/bots.py.
+
+Fixed reference: mcts:1000 is always rated 2000 (it is added automatically if
+it is not listed), so ratings from different tournaments are comparable.
+mcts:1000 uses a fixed number of simulations, so its strength does not depend
+on hardware or load. On this scale the random bot is at about 1000. Use
+--anchor/--anchor-rating for another reference, or --no-reference to anchor
+the first listed bot instead without adding mcts:1000.
 """
 
 from __future__ import annotations
@@ -31,6 +37,11 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tools.bots import make_bot, ps_engine  # noqa: E402
+
+
+# Fixed Elo reference shared by all tournaments.
+REFERENCE_BOT = "mcts:1000"
+REFERENCE_RATING = 2000.0
 
 
 # --- Playing -----------------------------------------------------------------
@@ -136,20 +147,24 @@ def main() -> None:
     parser.add_argument("--games", type=int, default=100, help="games per bot combination")
     parser.add_argument("--players", type=int, default=2, choices=(2, 3, 4))
     parser.add_argument("--revolutions", type=int, default=3)
-    parser.add_argument("--anchor", help="bot spec with the fixed rating (default: first bot)")
-    parser.add_argument("--anchor-rating", type=float, default=1000.0)
+    parser.add_argument("--anchor", help=f"bot spec with the fixed rating (default: {REFERENCE_BOT})")
+    parser.add_argument("--anchor-rating", type=float, default=REFERENCE_RATING)
+    parser.add_argument("--no-reference", action="store_true",
+                        help=f"do not add {REFERENCE_BOT}; anchor the first listed bot")
     parser.add_argument("--bootstrap", type=int, default=300, help="resamples for the 95%% interval")
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--out", help="write all games and results to this JSON file")
     args = parser.parse_args()
 
-    specs = args.specs
+    specs = list(args.specs)
+    if not args.no_reference and not args.anchor and REFERENCE_BOT not in specs:
+        specs.append(REFERENCE_BOT)
     if len(set(specs)) != len(specs):
         parser.error("bot specs must be different (add e.g. :seed=2 to distinguish copies)")
     if len(specs) < args.players:
         parser.error(f"need at least {args.players} bots for --players {args.players}")
-    anchor = args.anchor or specs[0]
+    anchor = args.anchor or (specs[0] if args.no_reference else REFERENCE_BOT)
     if anchor not in specs:
         parser.error("--anchor must be one of the bot specs")
     for spec in specs:
@@ -205,6 +220,8 @@ def main() -> None:
         with open(args.out, "w") as f:
             json.dump({
                 "args": vars(args),
+                "specs": specs,
+                "anchor": {"bot": anchor, "rating": args.anchor_rating},
                 "elo": elo,
                 "interval": interval,
                 "stats": summary["stats"],

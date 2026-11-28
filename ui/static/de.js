@@ -32,6 +32,16 @@ const DE = {
     `${name}: ${its} Simulationen in ${ms} ms` + (reused ? ` (+${reused} wiederverwendet)` : ""),
   botCandidate: (text, visits, value) => `${text} — ${visits}× besucht, Gewinnchance ${Math.round(value * 100)} %`,
   onlyMove: "einziger möglicher Zug",
+  analyse: "Gewinnchance berechnen",
+  chancesTitle: "Gewinnchance (laut MCTS)",
+  chancesEmpty: "Noch nicht berechnet. Sie wird nach jedem Zug eines MCTS-Bots aktualisiert " +
+    "oder mit „Gewinnchance berechnen“.",
+  chancesSource: (source, name, round, sims) =>
+    (source === "bot" ? `Aus dem letzten Zug von ${name}` : `Analyse für ${name}`) +
+    ` · Runde ${round} · ${sims} Simulationen`,
+  chancesStale: (n) => `Seitdem ${n} ${n === 1 ? "Aktion" : "Aktionen"} gespielt – evtl. veraltet.`,
+  recommended: "Empfohlene Züge:",
+  analysing: "Berechne …",
 
   round: (r, total) => `Runde ${r} / ${total}`,
   revolution: (n, total) => `Umlauf ${n} / ${total}`,

@@ -66,6 +66,10 @@ def create_app(session: Session | None = None) -> FastAPI:
     def bot_step():
         return run(app.state.session.bot_step)
 
+    @app.post("/api/analyse")
+    def analyse():
+        return run(app.state.session.analyse)
+
     @app.post("/api/undo")
     def undo(req: UndoRequest):
         return run(lambda: app.state.session.undo(req.to_human))

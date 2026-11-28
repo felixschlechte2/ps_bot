@@ -73,6 +73,7 @@ class MctsBot:
             "iterations": stats["iterations"],
             "elapsed_ms": round(stats["elapsed_ms"], 1),
             "reused_visits": stats["reused_visits"],
+            "win_chances": [round(x, 3) for x in stats["win_chances"]],
             "top": [
                 {**d, "size": size_on(d), "visits": c["visits"], "value": round(c["value"], 3)}
                 for c in stats["children"][:5]
@@ -128,9 +129,32 @@ class Session:
             )
             if not continues_turn:
                 self.last_bot_turn = {"player": player, "decisions": []}
-            self.last_bot_turn["decisions"].append({"chosen": describe(action), **bot.info(self.game)})
+            info = bot.info(self.game)
+            self.last_bot_turn["decisions"].append({"chosen": describe(action), **info})
+            self._set_win_chances(info, "bot", player)
         self.apply(action)
         return action
+
+    def analyse(self) -> None:
+        """Lets MCTS assess the current position without making a move."""
+        if self.game.phase == "game_over":
+            raise ValueError("the game is over")
+        bot = MctsBot(self.settings.mcts_iterations, self.rng.randrange(1, 2**31))
+        bot.choose(self.game)
+        self._set_win_chances(bot.info(self.game), "analysis", self.game.current_player)
+
+    def _set_win_chances(self, info: dict, source: str, player: int) -> None:
+        if not info["win_chances"]:
+            return  # only one legal action: nothing was simulated
+        self.win_chances = {
+            "values": info["win_chances"],
+            "source": source,
+            "player": player,
+            "round": self.game.round,
+            "move": len(self.history),  # number of actions before the search
+            "iterations": info["iterations"] + info["reused_visits"],
+            "top": info["top"][:3] if source == "analysis" else [],
+        }
 
     def undo(self, to_human: bool = True) -> None:
         """Takes back the last action; with to_human, also every bot action
@@ -143,6 +167,7 @@ class Session:
         if self.history:
             self.history.pop()
         self.last_bot_turn = None
+        self.win_chances = None
         self._replay()
 
     # --- Save / load -------------------------------------------------------
@@ -212,6 +237,7 @@ class Session:
             "winners": g.winners() if over else [],
             "can_undo": bool(self.history),
             "last_bot_turn": self.last_bot_turn,
+            "win_chances": self.win_chances,
         }
 
     # --- Internals -----------------------------------------------------------
@@ -219,6 +245,7 @@ class Session:
     def _make_bots(self) -> None:
         """One bot per seat (None for humans); each MCTS seat has its own tree."""
         self.last_bot_turn = None
+        self.win_chances = None
         self.bots = []
         for seat in self.settings.seats:
             if seat == "random":

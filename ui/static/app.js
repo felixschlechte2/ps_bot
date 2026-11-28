@@ -108,10 +108,12 @@ function render() {
   renderPiles();
   renderLog();
   renderAnalysis();
+  renderChances();
   $("debug").textContent = JSON.stringify(
     { ...state, cells: undefined, log: undefined, legal: state.legal.map((a) => a.id) }, null, 1);
   $("btn-undo").disabled = !state.can_undo;
   $("btn-bot").disabled = !(state.current_seat && state.current_seat !== "human");
+  $("btn-analyse").disabled = state.phase === "game_over";
   scheduleBot();
 }
 
@@ -443,6 +445,41 @@ function renderAnalysis() {
   });
 }
 
+function renderChances() {
+  const box = $("chances");
+  box.replaceChildren(el("h3", {}, DE.chancesTitle));
+  const wc = state.win_chances;
+  if (!wc) {
+    box.appendChild(el("div", { class: "hint" }, DE.chancesEmpty));
+    return;
+  }
+  wc.values.forEach((value, p) => {
+    const row = el("div", { class: "chance-row" });
+    row.appendChild(el("span", { class: "chance-name" }, DE.playerNames[p]));
+    const bar = el("div", { class: "chance-bar" });
+    const fill = el("div");
+    fill.style.width = `${Math.round(100 * value)}%`;
+    fill.style.background = playerColor(p);
+    bar.appendChild(fill);
+    row.appendChild(bar);
+    row.appendChild(el("span", { class: "chance-value" }, `${Math.round(100 * value)} %`));
+    box.appendChild(row);
+  });
+  box.appendChild(el("div", { class: "hint" },
+    DE.chancesSource(wc.source, DE.playerNames[wc.player], wc.round + 1, wc.iterations)));
+  const since = state.log.length - wc.move - (wc.source === "bot" ? 1 : 0);
+  if (since > 0) box.appendChild(el("div", { class: "hint" }, DE.chancesStale(since)));
+  if (wc.top.length) {
+    const labels = cellLabels(state.cells);
+    box.appendChild(el("div", {}, DE.recommended));
+    const list = el("ol");
+    for (const c of wc.top) {
+      list.appendChild(el("li", {}, DE.botCandidate(describeAction(c, labels, c.size), c.visits, c.value)));
+    }
+    box.appendChild(list);
+  }
+}
+
 // --- Interaction -------------------------------------------------------------
 
 function onCellClick(c) {
@@ -548,6 +585,7 @@ function initTexts() {
   $("lbl-restriction").textContent = DE.shadowRestriction;
   $("lbl-iterations").textContent = DE.mctsIterations;
   $("lbl-analysis").textContent = DE.botAnalysis;
+  $("btn-analyse").textContent = DE.analyse;
   $("legend").textContent = DE.boardLegend;
   $("btn-cancel").textContent = DE.cancel;
   $("btn-start").textContent = DE.start;
@@ -561,6 +599,13 @@ function initEvents() {
   $("chk-shadows").onchange = renderBoard;
   $("chk-auto").onchange = scheduleBot;
   $("btn-bot").onclick = () => update("/api/bot_step", {});
+  $("btn-analyse").onclick = async () => {
+    const b = $("btn-analyse");
+    b.disabled = true;
+    b.textContent = DE.analysing;
+    await update("/api/analyse", {});
+    b.textContent = DE.analyse;
+  };
   $("sel-players").onchange = () => renderSeatInputs(null);
   $("dlg-new").addEventListener("close", () => {
     if ($("dlg-new").returnValue === "ok") startNewGame();

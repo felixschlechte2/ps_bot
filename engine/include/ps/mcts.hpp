@@ -56,6 +56,9 @@ struct MctsStats {
   int tree_size = 0;
   double elapsed_ms = 0;
   std::vector<MctsChildStats> children;  // sorted by visits, descending
+  // Estimated win chance of every player after the chosen action (mean reward
+  // in its node); empty if that action was never simulated.
+  std::vector<double> win_chances;
 };
 
 using Rewards = std::array<float, kMaxPlayers>;

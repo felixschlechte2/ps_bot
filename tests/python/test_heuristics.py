@@ -53,6 +53,22 @@ def test_numbers_pairs_and_keyframes():
         del HEURISTICS["_test"]
 
 
+def test_weights_as_functions_of_t():
+    HEURISTICS["_test_t"] = {"tokens": lambda t: min(1, 1.6 * t), "light": lambda t: 1 if t <= 0.8 else 0.8}
+    try:
+        h = heuristics.get("_test_t")
+        i_tokens = heuristics.FEATURES.index("tokens")
+        i_light = heuristics.FEATURES.index("light")
+        assert h.weights_at_round(1)[i_tokens] == 0.0
+        assert h.weights_at_round(5)[i_tokens] == pytest.approx(1.6 * 4 / 17)
+        assert h.weights_at_round(12)[i_tokens] == 1.0
+        assert heuristics.game_time(14) == pytest.approx(13 / 17)  # 0.76 <= 0.8
+        assert h.weights_at_round(14)[i_light] == 1.0
+        assert h.weights_at_round(15)[i_light] == 0.8
+    finally:
+        del HEURISTICS["_test_t"]
+
+
 @pytest.mark.parametrize("weight", [{}, {0: 1.0}, {19: 1.0}, (1.0, 2.0, 3.0), "high"])
 def test_invalid_weights_are_rejected(weight):
     HEURISTICS["_bad_weight"] = {"tokens": weight}
