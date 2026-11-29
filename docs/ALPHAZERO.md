@@ -138,8 +138,22 @@ Any preset value can be overridden, e.g. `--simulations 400 --player-counts 2,3,
 Starting again with the same `--run` resumes from the latest checkpoint and the
 saved replay buffer (important for cluster jobs with time limits).
 
-Monitoring: `<run>/log.jsonl` has one line per iteration (losses, positions,
-self-play/training time, evaluation win rate and Elo).
+### Monitoring
+
+`<run>/log.jsonl` gets one line per iteration (plus a `start` line with git
+commit, versions and GPU at every (re)start); the same values go to TensorBoard
+(`<run>/tensorboard`) if it is installed. The Colab notebook plots them.
+
+| Group | Values |
+|---|---|
+| Progress | `games_total`, `positions_total` (survive restarts), `games`, `new_positions`, `buffer`, `train_steps` |
+| Throughput | `games_per_s`, `evals_per_s` (network evaluations), `selfplay_s`, `train_s`, `eval_s`, `iteration_s`, `full_search_share` |
+| Training | `loss_policy`, `loss_value`, `loss_score`, `grad_norm` (before clipping), `lr` |
+| Prediction quality on the newest positions (not trained on yet) | `val_policy_top1` (network's top move = search's top move), `val_policy_kl` (policy loss minus target entropy; 0 = perfect), `val_target_entropy`, `val_value_accuracy` (winner predicted, games with one winner), `val_value_brier`, `val_score_error` (points) |
+| Self-play games per player count n | `selfplay_{n}p_games`, `_decisions`, `_winner_score`, `_loser_score`, `_margin` (winner minus second), `_start_player_wins` (fair share 1/n), `_shared_wins` |
+| Evaluation per player count n | `eval_{n}p_games`, `_win_rate` (fair share 1/n), `_elo` with 95% interval `_elo_low` / `_elo_high` (mcts:1000 = 2000), `_points` |
+
+`config.json` stores all settings, the model size and the run metadata.
 
 ### Using a trained network
 

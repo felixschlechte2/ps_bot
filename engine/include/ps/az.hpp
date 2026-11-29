@@ -108,6 +108,15 @@ struct TrainingSample {
   std::array<float, kMaxPlayers> search_value{}; // root win chances per relative seat
 };
 
+// Summary of one finished self-play game (for statistics).
+struct GameRecord {
+  std::uint8_t num_players = 0;
+  std::uint8_t winners = 0;     // bit p set if player p won (shared wins set several bits)
+  int decisions = 0;            // decisions with more than one legal action
+  int full_searches = 0;        // decisions recorded as training samples
+  std::array<std::int16_t, kMaxPlayers> score{};  // final score per player (player 0 starts)
+};
+
 struct SelfPlayConfig {
   int parallel_games = 64;
   std::vector<int> player_counts = {2};  // chosen at random per game
@@ -138,8 +147,10 @@ class SelfPlayPool {
   void deliver(const float* logits, const float* values);
 
   std::vector<TrainingSample> take_samples();
+  std::vector<GameRecord> take_game_records();
   int games_finished() const { return games_finished_; }
   long long decisions() const { return decisions_; }
+  long long positions_evaluated() const { return positions_evaluated_; }
 
  private:
   struct Game {
@@ -161,8 +172,10 @@ class SelfPlayPool {
   std::vector<Game> games_;
   std::vector<std::pair<int, int>> pending_;  // (game, leaf index) per batch row
   std::vector<TrainingSample> finished_;
+  std::vector<GameRecord> records_;
   int games_finished_ = 0;
   long long decisions_ = 0;
+  long long positions_evaluated_ = 0;
 };
 
 }  // namespace ps
