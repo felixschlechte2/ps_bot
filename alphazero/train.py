@@ -62,6 +62,8 @@ DEFAULTS = dict(
     temperature_moves=30, temperature=1.0, c_puct=1.25, fpu_reduction=0.1,
     dirichlet_alpha_total=10.0, dirichlet_eps=0.25, lr=1e-3, weight_decay=1e-4, warmup_steps=500,
     sample_reuse=4.0, score_weight=0.25, grad_clip=1.0, eval_simulations=200, eval_device="auto",
+    # Opponents besides the reference mcts:1000, as tag=spec pairs (comma separated).
+    eval_opponents="v1=mcts:3000:eval=v1:rounds=2",
     save_buffer_every=10,
     seed=1,
     # Efficiency tricks (docs/ALPHAZERO.md):
@@ -92,6 +94,7 @@ def parse_args() -> argparse.Namespace:
                                if args.eval_player_counts else list(args.player_counts))
     if args.device == "auto":
         args.device = "cuda" if torch.cuda.is_available() else "cpu"
+    args.eval_opponents = dict(item.split("=", 1) for item in str(args.eval_opponents).split(",") if item)
     if args.eval_device == "auto":  # evaluate where we train (a GPU if training on one)
         args.eval_device = args.device
     if args.pipeline == "auto":
@@ -105,38 +108,48 @@ def log(run: str, record: dict) -> None:
 
 
 def evaluate(checkpoint: str, games: int, simulations: int, seed: int, player_counts: list[int],
-             device: str = "cpu") -> dict:
-    """Plays the network against the reference mcts:1000: with n players, one
-    network seat (rotating) and n - 1 reference seats. Returns win rate and Elo
-    with a 95% bootstrap interval (reference = 2000) per player count. A win
-    rate of 1/n is the fair share."""
+             device: str = "cpu", opponents: dict[str, str] | None = None) -> dict:
+    """Plays the network against each opponent: with n players, one network
+    seat (rotating) and n - 1 opponent seats, `games` games per opponent and
+    player count. A win rate of 1/n is the fair share.
+
+    Against the reference mcts:1000 the Elo is on the fixed scale (reference =
+    2000): eval_{n}p_elo with 95% interval. Against other opponents (tag ->
+    bot spec, e.g. v1 -> MCTS + v1) the Elo *difference* to that opponent is
+    reported: eval_{n}p_{tag}_elo_diff (> 0: the network is stronger)."""
     import multiprocessing as mp
     from tools import tournament
 
     start = time.time()
     spec = f"az:{checkpoint}:sims={simulations}:device={device}"
     ref = tournament.REFERENCE_BOT
+    opponents = {"ref": ref, **(opponents or {})}
     jobs = []
-    for n in player_counts:
-        for g in range(games):
-            seats = [ref] * n
-            seats[g % n] = spec
-            jobs.append((seats, seed * 1_000_003 + 1000 * n + g, 3))
+    for i, opp in enumerate(opponents.values()):
+        for n in player_counts:
+            for g in range(games):
+                seats = [opp] * n
+                seats[g % n] = spec
+                jobs.append((seats, seed * 1_000_003 + 100_000 * i + 1000 * n + g, 3))
     with mp.get_context("forkserver").Pool(min(os.cpu_count() or 1, 12)) as pool:
         results = list(pool.imap_unordered(tournament.play_game, jobs))
     rng = random.Random(seed)
     record = {}
-    for n in player_counts:
-        games_n = [g for g in results if len(g["seats"]) == n]
-        fit = lambda gs: tournament.fit_elo([spec, ref], gs, ref, tournament.REFERENCE_RATING)[spec]  # noqa: E731
-        boot = sorted(fit([games_n[rng.randrange(len(games_n))] for _ in games_n]) for _ in range(100))
-        wins = sum(1.0 / len(g["winners"]) for g in games_n if any(g["seats"][i] == spec for i in g["winners"]))
-        record[f"eval_{n}p_games"] = len(games_n)
-        record[f"eval_{n}p_win_rate"] = round(wins / len(games_n), 3)
-        record[f"eval_{n}p_elo"] = round(fit(games_n))
-        record[f"eval_{n}p_elo_low"] = round(boot[2])    # 95% interval
-        record[f"eval_{n}p_elo_high"] = round(boot[97])
-        record[f"eval_{n}p_points"] = round(sum(g["scores"][g["seats"].index(spec)] for g in games_n) / len(games_n), 1)
+    for tag, opp in opponents.items():
+        anchor = tournament.REFERENCE_RATING if tag == "ref" else 0.0
+        fit = lambda gs, opp=opp, anchor=anchor: tournament.fit_elo([spec, opp], gs, opp, anchor)[spec]  # noqa: E731
+        for n in player_counts:
+            games_n = [g for g in results if len(g["seats"]) == n and opp in g["seats"]]
+            boot = sorted(fit([games_n[rng.randrange(len(games_n))] for _ in games_n]) for _ in range(100))
+            wins = sum(1.0 / len(g["winners"]) for g in games_n if any(g["seats"][i] == spec for i in g["winners"]))
+            key = f"eval_{n}p_" if tag == "ref" else f"eval_{n}p_{tag}_"
+            elo = "elo" if tag == "ref" else "elo_diff"
+            record[key + "games"] = len(games_n)
+            record[key + "win_rate"] = round(wins / len(games_n), 3)
+            record[key + elo] = round(fit(games_n))
+            record[key + elo + "_low"] = round(boot[2])    # 95% interval
+            record[key + elo + "_high"] = round(boot[97])
+            record[key + "points"] = round(sum(g["scores"][g["seats"].index(spec)] for g in games_n) / len(games_n), 1)
     record["eval_s"] = round(time.time() - start, 1)
     return record
 
@@ -286,7 +299,7 @@ def main() -> None:
             snapshot = os.path.join(args.run, "checkpoints", f"iter_{iteration:05d}.pt")
             checkpoint(snapshot, with_optimizer=False)
             record.update(evaluate(snapshot, args.eval_games, args.eval_simulations, args.seed + iteration,
-                                   args.eval_player_counts, args.eval_device))
+                                   args.eval_player_counts, args.eval_device, args.eval_opponents))
         if args.save_buffer_every and iteration % args.save_buffer_every == 0:
             buffer.save(buffer_path)
         record["iteration_s"] = round(time.time() - t0, 1)
