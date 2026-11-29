@@ -40,8 +40,11 @@ following AlphaZero. Code: `engine/include/ps/encode.hpp`, `engine/include/ps/az
   so the network can tell the situations apart. Self-play and teacher games
   mix 2, 3 and 4 players by default (`--player-counts`).
 - Evaluation is done per player count: with n players the network takes one
-  (rotating) seat against n - 1 copies of `mcts:1000`; the log reports win
-  rate (fair share 1/n) and Elo for each count (`eval_2p_elo`, ...).
+  (rotating) seat against n - 1 copies of an opponent. Opponents: the fixed
+  reference `mcts:1000` (Elo on the common scale, `eval_2p_elo`, ...) and
+  MCTS with the scoring function v1 (`mcts:3000:eval=v1:rounds=2`, Elo
+  difference `eval_2p_v1_elo_diff`, ...; > 0 means the network is stronger).
+  More opponents: `--eval-opponents "v1=...,basic=mcts:3000:eval=basic:rounds=2"`.
 
 ## Canonical frame
 
@@ -95,7 +98,7 @@ top token value per pile, position of the sun within the revolution.
 
 | Trick | Setting | Effect |
 |---|---|---|
-| Warm start with teacher games of MCTS + v1 (`alphazero/bootstrap.py`) | `--init-data`, `--pretrain-steps` | the first network already plays like the teacher; skips the random phase |
+| Warm start with teacher games of MCTS + v1 (`alphazero/bootstrap.py`, default teacher `mcts:3000:eval=v1:rounds=2`) | `--init-data`, `--pretrain-steps` | the first network already plays like the teacher; skips the random phase |
 | Playout cap randomization (KataGo) | `--full-search-prob 0.25`, `--simulations`, `--fast-simulations` | only full searches become training samples; fast searches play the other moves (~1.5-2x more learning per GPU hour) |
 | Search values in the value target | `--q-weight 0.3` | target = 0.7 x game result + 0.3 x search win chances; less noise than results alone |
 | Pipelining with two self-play pools | `--pipeline auto` (on for GPUs) | the CPU prepares one batch while the GPU evaluates the other |
@@ -151,7 +154,7 @@ commit, versions and GPU at every (re)start); the same values go to TensorBoard
 | Training | `loss_policy`, `loss_value`, `loss_score`, `grad_norm` (before clipping), `lr` |
 | Prediction quality on the newest positions (not trained on yet) | `val_policy_top1` (network's top move = search's top move), `val_policy_kl` (policy loss minus target entropy; 0 = perfect), `val_target_entropy`, `val_value_accuracy` (winner predicted, games with one winner), `val_value_brier`, `val_score_error` (points) |
 | Self-play games per player count n | `selfplay_{n}p_games`, `_decisions`, `_winner_score`, `_loser_score`, `_margin` (winner minus second), `_start_player_wins` (fair share 1/n), `_shared_wins` |
-| Evaluation per player count n | `eval_{n}p_games`, `_win_rate` (fair share 1/n), `_elo` with 95% interval `_elo_low` / `_elo_high` (mcts:1000 = 2000), `_points` |
+| Evaluation per player count n | vs mcts:1000: `eval_{n}p_games`, `_win_rate` (fair share 1/n), `_elo` with 95% interval `_elo_low` / `_elo_high` (mcts:1000 = 2000), `_points`; vs MCTS + v1: `eval_{n}p_v1_win_rate`, `_elo_diff` with `_elo_diff_low` / `_elo_diff_high`, `_points` |
 
 `config.json` stores all settings, the model size and the run metadata.
 

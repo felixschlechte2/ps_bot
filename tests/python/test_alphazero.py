@@ -190,3 +190,16 @@ def test_prediction_metrics_on_newest_positions():
     assert batch["cells"].shape[0] == min(50, n)
     m = prediction_metrics(PsNet(TINY).eval(), batch)
     assert 0 <= m["val_policy_top1"] <= 1 and m["val_policy_kl"] >= -1e-3 and m["val_value_brier"] >= 0
+
+
+def test_evaluation_against_reference_and_v1(tmp_path):
+    from alphazero.train import evaluate
+
+    path = str(tmp_path / "net.pt")
+    save_checkpoint(path, PsNet(TINY))
+    record = evaluate(path, games=2, simulations=4, seed=1, player_counts=[2, 3],
+                      opponents={"v1": "mcts:30:eval=v1:rounds=1"})
+    for n in (2, 3):
+        assert record[f"eval_{n}p_games"] == 2 and f"eval_{n}p_elo" in record
+        assert record[f"eval_{n}p_v1_games"] == 2
+        assert record[f"eval_{n}p_v1_elo_diff_low"] <= record[f"eval_{n}p_v1_elo_diff_high"]
