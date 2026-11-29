@@ -39,6 +39,7 @@ from alphazero.model import (  # noqa: E402
 )
 from alphazero.replay import ReplayBuffer  # noqa: E402
 from alphazero.bootstrap import load_samples  # noqa: E402
+from alphazero.metrics import TensorBoard, game_stats, join_records, prediction_metrics, run_metadata  # noqa: E402
 from alphazero.selfplay import BatchBuffers, play_games, play_games_pipelined  # noqa: E402
 
 PRESETS = {
@@ -60,7 +61,7 @@ DEFAULTS = dict(
     plant_dim=64, dropout=0.0, player_counts="2,3,4", eval_player_counts="", revolutions=3, leaves_per_game=1,
     temperature_moves=30, temperature=1.0, c_puct=1.25, fpu_reduction=0.1,
     dirichlet_alpha_total=10.0, dirichlet_eps=0.25, lr=1e-3, weight_decay=1e-4, warmup_steps=500,
-    sample_reuse=4.0, score_weight=0.25, grad_clip=1.0, eval_simulations=200, eval_device="cpu",
+    sample_reuse=4.0, score_weight=0.25, grad_clip=1.0, eval_simulations=200, eval_device="auto",
     save_buffer_every=10,
     seed=1,
     # Efficiency tricks (docs/ALPHAZERO.md):
@@ -91,6 +92,8 @@ def parse_args() -> argparse.Namespace:
                                if args.eval_player_counts else list(args.player_counts))
     if args.device == "auto":
         args.device = "cuda" if torch.cuda.is_available() else "cpu"
+    if args.eval_device == "auto":  # evaluate where we train (a GPU if training on one)
+        args.eval_device = args.device
     if args.pipeline == "auto":
         args.pipeline = "on" if args.device.startswith("cuda") else "off"
     return args
@@ -105,11 +108,12 @@ def evaluate(checkpoint: str, games: int, simulations: int, seed: int, player_co
              device: str = "cpu") -> dict:
     """Plays the network against the reference mcts:1000: with n players, one
     network seat (rotating) and n - 1 reference seats. Returns win rate and Elo
-    (reference = 2000, from the network's results against the reference seats)
-    per player count. A win rate of 1/n is the fair share."""
+    with a 95% bootstrap interval (reference = 2000) per player count. A win
+    rate of 1/n is the fair share."""
     import multiprocessing as mp
     from tools import tournament
 
+    start = time.time()
     spec = f"az:{checkpoint}:sims={simulations}:device={device}"
     ref = tournament.REFERENCE_BOT
     jobs = []
@@ -120,14 +124,20 @@ def evaluate(checkpoint: str, games: int, simulations: int, seed: int, player_co
             jobs.append((seats, seed * 1_000_003 + 1000 * n + g, 3))
     with mp.get_context("forkserver").Pool(min(os.cpu_count() or 1, 12)) as pool:
         results = list(pool.imap_unordered(tournament.play_game, jobs))
+    rng = random.Random(seed)
     record = {}
     for n in player_counts:
         games_n = [g for g in results if len(g["seats"]) == n]
-        elo = tournament.fit_elo([spec, ref], games_n, ref, tournament.REFERENCE_RATING)
+        fit = lambda gs: tournament.fit_elo([spec, ref], gs, ref, tournament.REFERENCE_RATING)[spec]  # noqa: E731
+        boot = sorted(fit([games_n[rng.randrange(len(games_n))] for _ in games_n]) for _ in range(100))
         wins = sum(1.0 / len(g["winners"]) for g in games_n if any(g["seats"][i] == spec for i in g["winners"]))
         record[f"eval_{n}p_games"] = len(games_n)
         record[f"eval_{n}p_win_rate"] = round(wins / len(games_n), 3)
-        record[f"eval_{n}p_elo"] = round(elo[spec])
+        record[f"eval_{n}p_elo"] = round(fit(games_n))
+        record[f"eval_{n}p_elo_low"] = round(boot[2])    # 95% interval
+        record[f"eval_{n}p_elo_high"] = round(boot[97])
+        record[f"eval_{n}p_points"] = round(sum(g["scores"][g["seats"].index(spec)] for g in games_n) / len(games_n), 1)
+    record["eval_s"] = round(time.time() - start, 1)
     return record
 
 
@@ -143,21 +153,26 @@ def main() -> None:
 
     model_config = ModelConfig(d_model=args.d_model, layers=args.layers, heads=args.heads, ff=args.ff,
                                plant_dim=args.plant_dim, dropout=args.dropout)
-    iteration, step = 0, 0
+    # Counters that survive restarts (stored in the checkpoint).
+    totals = {"iteration": 0, "step": 0, "games": 0, "positions": 0, "evaluated": 0, "selfplay_s": 0.0}
     new_run = not os.path.exists(latest)
+    meta = run_metadata(device)
     if os.path.exists(latest):
         model, data = load_checkpoint(latest, args.device)
-        iteration, step = data.get("iteration", 0), data.get("step", 0)
-        print(f"resuming {args.run} at iteration {iteration}")
+        totals.update({k: data[k] for k in totals if k in data})
+        print(f"resuming {args.run} at iteration {totals['iteration']}")
     else:
         model = PsNet(model_config).to(device)
         with open(os.path.join(args.run, "config.json"), "w") as f:
-            json.dump({**vars(args), "model_config": asdict(model_config)}, f, indent=1)
+            json.dump({**vars(args), "model_config": asdict(model_config), "meta": meta}, f, indent=1)
+    log(args.run, {"event": "start", "time": time.time(), "iteration": totals["iteration"],
+                   "args": {k: v for k, v in vars(args).items()}, **meta})
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     if os.path.exists(latest) and "optimizer" in data:
         optimizer.load_state_dict(data["optimizer"])
     train_model = torch.compile(model) if args.compile else model
     evaluator = Evaluator(model, device)
+    tensorboard = TensorBoard(os.path.join(args.run, "tensorboard"))
 
     buffer = ReplayBuffer(args.buffer_size, seed=args.seed)
     if os.path.exists(buffer_path):
@@ -171,13 +186,14 @@ def main() -> None:
     scaler = torch.amp.GradScaler("cuda", enabled=dtype == torch.float16)
 
     def train_steps(count: int) -> dict:
-        nonlocal step
         model.train()
-        totals = {"policy": 0.0, "value": 0.0, "score": 0.0}
+        sums = {"loss_policy": 0.0, "loss_value": 0.0, "loss_score": 0.0, "grad_norm": 0.0}
+        lr = args.lr
         for _ in range(count):
-            step += 1
+            totals["step"] += 1
+            lr = args.lr * min(1.0, totals["step"] / max(1, args.warmup_steps))
             for group in optimizer.param_groups:
-                group["lr"] = args.lr * min(1.0, step / max(1, args.warmup_steps))
+                group["lr"] = lr
             batch = buffer.sample(args.batch_size, device, q_weight=args.q_weight)
             with torch.autocast(device.type, dtype=dtype or torch.bfloat16, enabled=dtype is not None):
                 policy, win_logits, score = train_model(batch["cells"], batch["players"], batch["glob"],
@@ -189,20 +205,27 @@ def main() -> None:
             optimizer.zero_grad(set_to_none=True)
             scaler.scale(loss).backward()
             scaler.unscale_(optimizer)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
+            grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
             scaler.step(optimizer)
             scaler.update()
-            totals["policy"] += lp.item()
-            totals["value"] += lv.item()
-            totals["score"] += ls.item()
-        return {k: v / max(1, count) for k, v in totals.items()}
+            sums["loss_policy"] += lp.item()
+            sums["loss_value"] += lv.item()
+            sums["loss_score"] += ls.item()
+            sums["grad_norm"] += float(grad_norm)
+        out = {k: round(v / max(1, count), 4) for k, v in sums.items()}
+        out["lr"] = lr
+        return out
+
+    def checkpoint(path: str, with_optimizer: bool = True) -> None:
+        save_checkpoint(path, model, optimizer if with_optimizer else None, **totals)
 
     if new_run and args.init_data and args.pretrain_steps:
         t = time.time()
         pre = train_steps(args.pretrain_steps)
-        save_checkpoint(latest, model, optimizer, iteration=0, step=step)
-        record = {"iteration": 0, "step": step, "time": time.time(), "pretrain_steps": args.pretrain_steps,
-                  "train_s": round(time.time() - t, 1), **{f"loss_{k}": round(v, 4) for k, v in pre.items()}}
+        checkpoint(latest)
+        record = {"iteration": 0, "step": totals["step"], "time": time.time(), "pretrain_steps": args.pretrain_steps,
+                  "train_s": round(time.time() - t, 1), **pre,
+                  **prediction_metrics(model.eval(), buffer.sample(1024, device, recent=1024))}
         log(args.run, record)
         print("pretraining on teacher data:", " ".join(f"{k}={v}" for k, v in record.items() if k != "time"))
 
@@ -212,7 +235,7 @@ def main() -> None:
         revolutions=args.revolutions, temperature_moves=args.temperature_moves, temperature=args.temperature,
         leaves_per_game=args.leaves_per_game, simulations=args.simulations, c_puct=args.c_puct,
         fpu_reduction=args.fpu_reduction, dirichlet_alpha_total=args.dirichlet_alpha_total,
-        dirichlet_eps=args.dirichlet_eps, seed=args.seed + 7919 * iteration + 104729 * i,
+        dirichlet_eps=args.dirichlet_eps, seed=args.seed + 7919 * totals["iteration"] + 104729 * i,
         full_search_prob=args.full_search_prob, fast_simulations=args.fast_simulations,
     ) for i in range(n_pools)]
     buffers = [BatchBuffers(max(1, args.parallel_games // n_pools) * args.leaves_per_game) for _ in pools]
@@ -220,43 +243,55 @@ def main() -> None:
           f"games in {n_pools} pool(s); simulations {args.simulations} (full, {args.full_search_prob:.0%}) / "
           f"{args.fast_simulations} (fast)")
 
-    while iteration < args.iterations:
-        iteration += 1
+    while totals["iteration"] < args.iterations:
+        totals["iteration"] += 1
+        iteration = totals["iteration"]
         t0 = time.time()
         model.eval()
+        evaluated_before = sum(pool.positions_evaluated for pool in pools)
         if n_pools == 2:
             samples = play_games_pipelined(pools, evaluator, args.games_per_iteration, buffers)
         else:
             samples = play_games(pools[0], evaluator, args.games_per_iteration, buffers[0])
+        records = join_records([pool.take_game_records() for pool in pools])
+        evaluated = sum(pool.positions_evaluated for pool in pools) - evaluated_before
         new = buffer.add(samples)
         t_play = time.time() - t0
+        totals["games"] += len(records["players"])
+        totals["positions"] += new
+        totals["evaluated"] += evaluated
+        totals["selfplay_s"] += t_play
 
-        losses = {"policy": 0.0, "value": 0.0, "score": 0.0}
-        steps = 0
+        # Prediction quality on the newest positions, before training on them.
+        validation = prediction_metrics(model, buffer.sample(1024, device, recent=min(new, 1024))) if new else {}
+
+        losses, steps = {}, 0
         if buffer.size >= args.min_buffer:
             steps = max(1, math.ceil(new * args.sample_reuse / args.batch_size))
             losses = train_steps(steps)
         t_train = time.time() - t0 - t_play
 
-        save_checkpoint(latest, model, optimizer, iteration=iteration, step=step)
+        checkpoint(latest)
         record = {
-            "iteration": iteration, "step": step, "time": time.time(),
-            "games": sum(pool.games_finished for pool in pools),
-            "new_positions": new, "buffer": buffer.size, "train_steps": steps,
+            "iteration": iteration, "step": totals["step"], "time": time.time(),
+            "games_total": totals["games"], "positions_total": totals["positions"],
+            "games": len(records["players"]), "new_positions": new, "buffer": buffer.size, "train_steps": steps,
             "selfplay_s": round(t_play, 1), "train_s": round(t_train, 1),
-            "positions_per_game": round(new / max(1, args.games_per_iteration), 1),
-            "decisions": sum(pool.decisions for pool in pools),
-            "mean_winner_score": float(np.mean(np.max(samples["score"], axis=1))) if new else 0.0,
-            **{f"loss_{k}": round(v, 4) for k, v in losses.items()},
+            "games_per_s": round(len(records["players"]) / max(t_play, 1e-9), 2),
+            "evals_per_s": round(evaluated / max(t_play, 1e-9)),
+            "full_search_share": round(float(records["full_searches"].sum() / max(1, records["decisions"].sum())), 3),
+            **losses, **validation, **game_stats(records),
         }
         if args.eval_every and args.eval_games and iteration % args.eval_every == 0:
             snapshot = os.path.join(args.run, "checkpoints", f"iter_{iteration:05d}.pt")
-            save_checkpoint(snapshot, model, iteration=iteration, step=step)
+            checkpoint(snapshot, with_optimizer=False)
             record.update(evaluate(snapshot, args.eval_games, args.eval_simulations, args.seed + iteration,
                                    args.eval_player_counts, args.eval_device))
         if args.save_buffer_every and iteration % args.save_buffer_every == 0:
             buffer.save(buffer_path)
+        record["iteration_s"] = round(time.time() - t0, 1)
         log(args.run, record)
+        tensorboard.write(record, totals["games"])
         print(" ".join(f"{k}={v}" for k, v in record.items() if k != "time"), flush=True)
 
     buffer.save(buffer_path)

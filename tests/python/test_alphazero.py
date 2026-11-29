@@ -164,3 +164,29 @@ def test_teacher_games_format():
     batch = buffer.sample(16, "cpu", q_weight=0.5)
     assert torch.allclose(batch["policy"].sum(1), torch.ones(16), atol=1e-2)
     assert torch.allclose(batch["win"].sum(1), torch.ones(16), atol=1e-2)
+
+
+def test_game_records_and_stats():
+    from alphazero.metrics import game_stats
+
+    pool = ps_engine.SelfPlayPool(parallel_games=4, player_counts=[2, 3], simulations=6, seed=9)
+    play_games(pool, uniform_evaluator, 6, BatchBuffers(8))
+    records = pool.take_game_records()
+    assert len(records["players"]) >= 6 and pool.positions_evaluated > 0
+    stats = game_stats(records)
+    for n in set(records["players"].tolist()):
+        p = f"selfplay_{n}p_"
+        assert stats[p + "games"] > 0 and stats[p + "winner_score"] >= stats[p + "loser_score"]
+        assert 0 <= stats[p + "start_player_wins"] <= 1
+    assert len(pool.take_game_records()["players"]) == 0
+
+
+def test_prediction_metrics_on_newest_positions():
+    from alphazero.metrics import prediction_metrics
+
+    buffer = ReplayBuffer(capacity=5000)
+    n = buffer.add(selfplay_samples())
+    batch = buffer.sample(1024, "cpu", recent=50)
+    assert batch["cells"].shape[0] == min(50, n)
+    m = prediction_metrics(PsNet(TINY).eval(), batch)
+    assert 0 <= m["val_policy_top1"] <= 1 and m["val_policy_kl"] >= -1e-3 and m["val_value_brier"] >= 0

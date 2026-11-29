@@ -312,6 +312,13 @@ void SelfPlayPool::play_move(Game& g) {
 void SelfPlayPool::finish_game(Game& g) {
   const int n = g.state.num_players;
   const int winners = winners_mask(g.state, g.cfg);
+  GameRecord record;
+  record.num_players = static_cast<std::uint8_t>(n);
+  record.winners = static_cast<std::uint8_t>(winners);
+  record.decisions = g.decisions;
+  record.full_searches = static_cast<int>(g.samples.size());
+  for (int p = 0; p < n; ++p) record.score[p] = static_cast<std::int16_t>(final_score(g.state, g.cfg, p));
+  records_.push_back(record);
   const int count = std::popcount(static_cast<unsigned>(winners));
   for (TrainingSample& sample : g.samples) {
     for (int k = 0; k < n; ++k) {
@@ -353,6 +360,7 @@ void SelfPlayPool::encode_pending(float* cells, float* players, float* global, f
 }
 
 void SelfPlayPool::deliver(const float* logits, const float* values) {
+  positions_evaluated_ += static_cast<long long>(pending_.size());
   // Rows of one game are consecutive and in leaf order.
   std::size_t row = 0;
   while (row < pending_.size()) {
@@ -361,6 +369,12 @@ void SelfPlayPool::deliver(const float* logits, const float* values) {
     while (row < pending_.size() && pending_[row].first == gi) ++row;
   }
   pending_.clear();
+}
+
+std::vector<GameRecord> SelfPlayPool::take_game_records() {
+  std::vector<GameRecord> out;
+  out.swap(records_);
+  return out;
 }
 
 std::vector<TrainingSample> SelfPlayPool::take_samples() {

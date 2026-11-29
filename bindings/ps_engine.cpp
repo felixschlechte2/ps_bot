@@ -372,6 +372,30 @@ void bind_alphazero(nb::module_& m) {
              pool.deliver(logits.data(), values.data());
            })
       .def("take_samples", [](SelfPlayPool& pool) { return samples_to_numpy(pool.take_samples()); })
+      .def("take_game_records", [](SelfPlayPool& pool) {
+        // Finished games since the last call: players, winners mask, decisions,
+        // full searches and final scores (player 0 started the game).
+        std::vector<GameRecord> records = pool.take_game_records();
+        const std::size_t n = records.size();
+        std::vector<std::uint8_t> players(n), winners(n);
+        std::vector<std::int32_t> decisions(n), full(n);
+        std::vector<std::int16_t> scores(n * kMaxPlayers);
+        for (std::size_t i = 0; i < n; ++i) {
+          players[i] = records[i].num_players;
+          winners[i] = records[i].winners;
+          decisions[i] = records[i].decisions;
+          full[i] = records[i].full_searches;
+          for (int k = 0; k < kMaxPlayers; ++k) scores[i * kMaxPlayers + k] = records[i].score[k];
+        }
+        nb::dict d;
+        d["players"] = to_numpy(std::move(players), {n});
+        d["winners"] = to_numpy(std::move(winners), {n});
+        d["decisions"] = to_numpy(std::move(decisions), {n});
+        d["full_searches"] = to_numpy(std::move(full), {n});
+        d["scores"] = to_numpy(std::move(scores), {n, static_cast<std::size_t>(kMaxPlayers)});
+        return d;
+      })
+      .def_prop_ro("positions_evaluated", &SelfPlayPool::positions_evaluated)
       .def_prop_ro("games_finished", &SelfPlayPool::games_finished)
       .def_prop_ro("decisions", &SelfPlayPool::decisions);
 

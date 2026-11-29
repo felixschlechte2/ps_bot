@@ -54,10 +54,16 @@ class ReplayBuffer:
         self.total_added += n
         return n
 
-    def sample(self, batch_size: int, device, q_weight: float = 0.0) -> dict:
+    def sample(self, batch_size: int, device, q_weight: float = 0.0, recent: int = 0) -> dict:
         """Random batch. Value target = (1 - q_weight) * game result
-        + q_weight * search win chances (less noisy than the result alone)."""
-        idx = self.rng.integers(0, self.size, batch_size)
+        + q_weight * search win chances (less noisy than the result alone);
+        "result" holds the plain game result. With `recent`, the newest
+        positions are used instead (each once, for validation)."""
+        if recent:
+            batch_size = min(recent, self.size, batch_size)
+            idx = (self.next - 1 - np.arange(batch_size)) % self.capacity
+        else:
+            idx = self.rng.integers(0, self.size, batch_size)
         cells = np.zeros((batch_size, ps_engine.NUM_CELLS, ps_engine.CELL_FEATURES), np.float32)
         players = np.zeros((batch_size, ps_engine.MAX_PLAYERS, ps_engine.PLAYER_FEATURES), np.float32)
         glob = np.zeros((batch_size, ps_engine.GLOBAL_FEATURES), np.float32)
@@ -73,6 +79,7 @@ class ReplayBuffer:
             "cells": t(cells), "players": t(players), "glob": t(glob), "mask": t(mask),
             "policy": t(policy),
             "win": t(((1 - q_weight) * self.win[idx] + q_weight * self.search_value[idx]).astype(np.float32)),
+            "result": t(self.win[idx]),
             "score": t(self.score[idx] / 100.0),
         }
 
