@@ -60,7 +60,7 @@ DEFAULTS = dict(
     plant_dim=64, dropout=0.0, player_counts="2,3,4", eval_player_counts="", revolutions=3, leaves_per_game=1,
     temperature_moves=30, temperature=1.0, c_puct=1.25, fpu_reduction=0.1,
     dirichlet_alpha_total=10.0, dirichlet_eps=0.25, lr=1e-3, weight_decay=1e-4, warmup_steps=500,
-    sample_reuse=4.0, score_weight=0.25, grad_clip=1.0, eval_simulations=200, eval_device="cpu",
+    sample_reuse=4.0, score_weight=0.25, grad_clip=1.0, eval_simulations=200, eval_device="auto",
     save_buffer_every=10,
     seed=1,
     # Efficiency tricks (docs/ALPHAZERO.md):
@@ -91,6 +91,8 @@ def parse_args() -> argparse.Namespace:
                                if args.eval_player_counts else list(args.player_counts))
     if args.device == "auto":
         args.device = "cuda" if torch.cuda.is_available() else "cpu"
+    if args.eval_device == "auto":  # evaluate where we train (a GPU if training on one)
+        args.eval_device = args.device
     if args.pipeline == "auto":
         args.pipeline = "on" if args.device.startswith("cuda") else "off"
     return args

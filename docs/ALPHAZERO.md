@@ -112,7 +112,8 @@ Per iteration: self-play until `games_per_iteration` games finished -> add the
 positions to the replay buffer (raw 120-byte states; encoded when sampled) ->
 train `new_positions * sample_reuse / batch_size` steps (AdamW, warmup,
 gradient clipping, bf16 autocast on GPU) -> save `checkpoints/latest.pt` ->
-every `eval_every` iterations play `eval_games` against `mcts:1000` and log Elo.
+every `eval_every` iterations play `eval_games` per player count against
+`mcts:1000` and log Elo (on the training device by default, `--eval-device`).
 
 Loss = policy cross-entropy (targets: root visit distribution)
 + value cross-entropy (targets: final win shares per seat)
