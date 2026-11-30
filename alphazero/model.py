@@ -100,7 +100,10 @@ def amp_dtype(device) -> torch.dtype | None:
     device = torch.device(device)
     if device.type != "cuda":
         return None
-    return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    # Only native bf16 (compute capability 8.0+, e.g. A100, L4). Older GPUs like
+    # the T4 report bf16 as supported through slow emulation; they get fp16.
+    native_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
+    return torch.bfloat16 if native_bf16 else torch.float16
 
 
 def count_parameters(model: nn.Module) -> int:
