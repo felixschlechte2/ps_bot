@@ -92,16 +92,20 @@ class ReplayBuffer:
         )
 
     def load(self, path: str) -> None:
+        """Loads a saved buffer. If it holds more positions than the capacity,
+        the newest ones are kept (e.g. when the buffer size is reduced)."""
         data = np.load(path)
-        n = min(len(data["revolutions"]), self.capacity)
-        if "search_value" in data:
-            self.search_value[:n] = data["search_value"][:n]
-        else:
-            self.search_value[:n] = data["win"][:n]
+        saved = len(data["revolutions"])
+        next_saved, self.total_added = (int(x) for x in data["meta"])
+        # Saved order is the ring order; the oldest position sits at `next`.
+        order = (next_saved + np.arange(saved)) % max(1, saved)
+        keep = order[saved - min(saved, self.capacity):]
+        n = len(keep)
+        values = data["search_value"] if "search_value" in data else data["win"]
+        self.search_value[:n] = values[keep]
         for name, arr in [("states", self.states), ("revolutions", self.revolutions),
                           ("restriction", self.restriction), ("win", self.win), ("score", self.score),
                           ("policy_actions", self.policy_actions), ("policy_probs", self.policy_probs)]:
-            arr[:n] = data[name][:n]
+            arr[:n] = data[name][keep]
         self.size = n
-        self.next, self.total_added = (int(x) for x in data["meta"])
-        self.next %= self.capacity
+        self.next = n % self.capacity

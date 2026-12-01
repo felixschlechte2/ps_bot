@@ -115,8 +115,13 @@ Per iteration: self-play until `games_per_iteration` games finished -> add the
 positions to the replay buffer (raw 120-byte states; encoded when sampled) ->
 train `new_positions * sample_reuse / batch_size` steps (AdamW, warmup,
 gradient clipping, bf16 autocast on GPU) -> save `checkpoints/latest.pt` ->
-every `eval_every` iterations play `eval_games` per player count against
-`mcts:1000` and log Elo (on the training device by default, `--eval-device`).
+every `eval_every` iterations save `checkpoints/iter_XXXXX.pt` and play
+`eval_games` per player count against `mcts:1000`, MCTS + v1 and the previous
+snapshot, and log Elo (on the training device by default, `--eval-device`).
+Once the network beats the fixed opponents in every game their Elo hits a
+ceiling; the sum of the Elo differences between consecutive snapshots
+(`eval_{n}p_progress_elo`) keeps measuring progress (`--eval-previous 0` turns
+these games off).
 
 Loss = policy cross-entropy (targets: root visit distribution)
 + value cross-entropy (targets: final win shares per seat)
@@ -139,7 +144,10 @@ the notebook after a disconnect resumes the run.
 
 Any preset value can be overridden, e.g. `--simulations 400 --player-counts 2,3,4`.
 Starting again with the same `--run` resumes from the latest checkpoint and the
-saved replay buffer (important for cluster jobs with time limits).
+saved replay buffer (important for cluster jobs with time limits). The buffer
+size can be changed on a restart: a smaller `--buffer-size` keeps the newest
+positions. A smaller buffer replaces the teacher data and old self-play games
+sooner; about 50 iterations of new positions is a good window.
 
 ### Monitoring
 
@@ -151,10 +159,10 @@ commit, versions and GPU at every (re)start); the same values go to TensorBoard
 |---|---|
 | Progress | `games_total`, `positions_total` (survive restarts), `games`, `new_positions`, `buffer`, `train_steps` |
 | Throughput | `games_per_s`, `evals_per_s` (network evaluations), `selfplay_s`, `train_s`, `eval_s`, `iteration_s`, `full_search_share` |
-| Training | `loss_policy`, `loss_value`, `loss_score`, `grad_norm` (before clipping), `lr` |
+| Training | `loss_policy`, `loss_value`, `loss_score`, `grad_norm` (before clipping), `skipped_steps` (fp16 overflow, normal now and then), `lr` |
 | Prediction quality on the newest positions (not trained on yet) | `val_policy_top1` (network's top move = search's top move), `val_policy_kl` (policy loss minus target entropy; 0 = perfect), `val_target_entropy`, `val_value_accuracy` (winner predicted, games with one winner), `val_value_brier`, `val_score_error` (points) |
 | Self-play games per player count n | `selfplay_{n}p_games`, `_decisions`, `_winner_score`, `_loser_score`, `_margin` (winner minus second), `_start_player_wins` (fair share 1/n), `_shared_wins` |
-| Evaluation per player count n | vs mcts:1000: `eval_{n}p_games`, `_win_rate` (fair share 1/n), `_elo` with 95% interval `_elo_low` / `_elo_high` (mcts:1000 = 2000), `_points`; vs MCTS + v1: `eval_{n}p_v1_win_rate`, `_elo_diff` with `_elo_diff_low` / `_elo_diff_high`, `_points` |
+| Evaluation per player count n | vs mcts:1000: `eval_{n}p_games`, `_win_rate` (fair share 1/n), `_elo` with 95% interval `_elo_low` / `_elo_high` (mcts:1000 = 2000), `_points`; vs MCTS + v1: `eval_{n}p_v1_win_rate`, `_elo_diff` with `_elo_diff_low` / `_elo_diff_high`, `_points`; vs the previous snapshot (`eval_prev_iteration`): `eval_{n}p_prev_win_rate`, `_elo_diff`, ...; `eval_{n}p_progress_elo` (sum of those differences since the first snapshot) |
 
 `config.json` stores all settings, the model size and the run metadata.
 

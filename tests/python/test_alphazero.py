@@ -61,7 +61,44 @@ def test_replay_buffer_roundtrip(tmp_path):
     buffer.save(path)
     other = ReplayBuffer(capacity=500)
     other.load(path)
-    assert other.size == buffer.size and np.array_equal(other.states[:other.size], buffer.states[:buffer.size])
+    assert other.size == buffer.size and other.total_added == buffer.total_added
+    assert np.array_equal(other.states[:other.size], buffer.states[ring_order(buffer)])
+    assert np.array_equal(other.sample(8, "cpu", recent=8)["cells"], buffer.sample(8, "cpu", recent=8)["cells"])
+
+
+def ring_order(buffer):
+    """Indices of the stored positions, oldest first."""
+    return (buffer.next - buffer.size + np.arange(buffer.size)) % buffer.capacity
+
+
+def test_loading_into_smaller_buffer_keeps_newest(tmp_path):
+    samples = selfplay_samples()
+    n = len(samples["revolutions"])
+    buffer = ReplayBuffer(capacity=n // 2 + 7)  # wraps around
+    buffer.add(samples)
+    path = str(tmp_path / "replay.npz")
+    buffer.save(path)
+    small = ReplayBuffer(capacity=40)
+    small.load(path)
+    newest = ring_order(buffer)[-40:]
+    assert small.size == 40 and small.next == 0
+    assert np.array_equal(small.states, buffer.states[newest])
+    assert np.array_equal(small.policy_actions, buffer.policy_actions[newest])
+    assert np.array_equal(small.sample(5, "cpu", recent=5)["policy"], buffer.sample(5, "cpu", recent=5)["policy"])
+    small.add(samples)  # keeps working as a ring buffer
+    assert small.size == 40
+
+
+def test_previous_snapshot(tmp_path):
+    from alphazero.train import previous_snapshot
+
+    (tmp_path / "checkpoints").mkdir()
+    assert previous_snapshot(str(tmp_path), 20) == ""
+    for i in (20, 40, 60):
+        (tmp_path / "checkpoints" / f"iter_{i:05d}.pt").write_bytes(b"")
+    assert previous_snapshot(str(tmp_path), 60).endswith("iter_00040.pt")
+    assert previous_snapshot(str(tmp_path), 80).endswith("iter_00060.pt")
+    assert previous_snapshot(str(tmp_path), 20) == ""
 
 
 def test_ring_buffer_wraps():
@@ -195,11 +232,13 @@ def test_prediction_metrics_on_newest_positions():
 def test_evaluation_against_reference_and_v1(tmp_path):
     from alphazero.train import evaluate
 
-    path = str(tmp_path / "net.pt")
+    path, previous = str(tmp_path / "net.pt"), str(tmp_path / "prev.pt")
     save_checkpoint(path, PsNet(TINY))
+    save_checkpoint(previous, PsNet(TINY))
     record = evaluate(path, games=2, simulations=4, seed=1, player_counts=[2, 3],
-                      opponents={"v1": "mcts:30:eval=v1:rounds=1"})
+                      opponents={"v1": "mcts:30:eval=v1:rounds=1"}, previous=previous)
     for n in (2, 3):
         assert record[f"eval_{n}p_games"] == 2 and f"eval_{n}p_elo" in record
         assert record[f"eval_{n}p_v1_games"] == 2
         assert record[f"eval_{n}p_v1_elo_diff_low"] <= record[f"eval_{n}p_v1_elo_diff_high"]
+        assert record[f"eval_{n}p_prev_games"] == 2 and f"eval_{n}p_prev_elo_diff" in record
