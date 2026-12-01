@@ -18,6 +18,7 @@ override the preset. Progress goes to <run>/log.jsonl and stdout.
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import math
 import os
@@ -64,6 +65,10 @@ DEFAULTS = dict(
     sample_reuse=4.0, score_weight=0.25, grad_clip=1.0, eval_simulations=200, eval_device="auto",
     # Opponents besides the reference mcts:1000, as tag=spec pairs (comma separated).
     eval_opponents="v1=mcts:3000:eval=v1:rounds=2",
+    # Also play each snapshot against the previous one (1) and sum the Elo
+    # differences (eval_{n}p_progress_elo); keeps measuring progress once the
+    # fixed opponents lose every game.
+    eval_previous=1,
     save_buffer_every=10,
     seed=1,
     # Efficiency tricks (docs/ALPHAZERO.md):
@@ -102,13 +107,23 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
+def snapshot_iteration(path: str) -> int:
+    return int(os.path.basename(path)[len("iter_"):-len(".pt")])
+
+
+def previous_snapshot(run: str, iteration: int) -> str:
+    """Newest evaluation snapshot (checkpoints/iter_XXXXX.pt) before `iteration`, or ""."""
+    paths = [p for p in glob.glob(os.path.join(run, "checkpoints", "iter_*.pt")) if snapshot_iteration(p) < iteration]
+    return max(paths, key=snapshot_iteration, default="")
+
+
 def log(run: str, record: dict) -> None:
     with open(os.path.join(run, "log.jsonl"), "a") as f:
         f.write(json.dumps(record) + "\n")
 
 
 def evaluate(checkpoint: str, games: int, simulations: int, seed: int, player_counts: list[int],
-             device: str = "cpu", opponents: dict[str, str] | None = None) -> dict:
+             device: str = "cpu", opponents: dict[str, str] | None = None, previous: str = "") -> dict:
     """Plays the network against each opponent: with n players, one network
     seat (rotating) and n - 1 opponent seats, `games` games per opponent and
     player count. A win rate of 1/n is the fair share.
@@ -116,7 +131,8 @@ def evaluate(checkpoint: str, games: int, simulations: int, seed: int, player_co
     Against the reference mcts:1000 the Elo is on the fixed scale (reference =
     2000): eval_{n}p_elo with 95% interval. Against other opponents (tag ->
     bot spec, e.g. v1 -> MCTS + v1) the Elo *difference* to that opponent is
-    reported: eval_{n}p_{tag}_elo_diff (> 0: the network is stronger)."""
+    reported: eval_{n}p_{tag}_elo_diff (> 0: the network is stronger).
+    `previous` (a checkpoint) is added as opponent "prev" with the same search."""
     import multiprocessing as mp
     from tools import tournament
 
@@ -124,6 +140,8 @@ def evaluate(checkpoint: str, games: int, simulations: int, seed: int, player_co
     spec = f"az:{checkpoint}:sims={simulations}:device={device}"
     ref = tournament.REFERENCE_BOT
     opponents = {"ref": ref, **(opponents or {})}
+    if previous:
+        opponents["prev"] = f"az:{previous}:sims={simulations}:device={device}"
     jobs = []
     for i, opp in enumerate(opponents.values()):
         for n in player_counts:
@@ -167,7 +185,8 @@ def main() -> None:
     model_config = ModelConfig(d_model=args.d_model, layers=args.layers, heads=args.heads, ff=args.ff,
                                plant_dim=args.plant_dim, dropout=args.dropout)
     # Counters that survive restarts (stored in the checkpoint).
-    totals = {"iteration": 0, "step": 0, "games": 0, "positions": 0, "evaluated": 0, "selfplay_s": 0.0}
+    totals = {"iteration": 0, "step": 0, "games": 0, "positions": 0, "evaluated": 0, "selfplay_s": 0.0,
+              **{f"progress_elo_{n}p": 0.0 for n in (2, 3, 4)}}
     new_run = not os.path.exists(latest)
     meta = run_metadata(device)
     if os.path.exists(latest):
@@ -201,6 +220,7 @@ def main() -> None:
     def train_steps(count: int) -> dict:
         model.train()
         sums = {"loss_policy": 0.0, "loss_value": 0.0, "loss_score": 0.0, "grad_norm": 0.0}
+        finite_steps = 0  # fp16: steps with an overflow are skipped by the scaler
         lr = args.lr
         for _ in range(count):
             totals["step"] += 1
@@ -224,8 +244,13 @@ def main() -> None:
             sums["loss_policy"] += lp.item()
             sums["loss_value"] += lv.item()
             sums["loss_score"] += ls.item()
-            sums["grad_norm"] += float(grad_norm)
+            if math.isfinite(float(grad_norm)):
+                sums["grad_norm"] += float(grad_norm)
+                finite_steps += 1
         out = {k: round(v / max(1, count), 4) for k, v in sums.items()}
+        out["grad_norm"] = round(sums["grad_norm"] / max(1, finite_steps), 4)
+        if finite_steps < count:
+            out["skipped_steps"] = count - finite_steps
         out["lr"] = lr
         return out
 
@@ -296,10 +321,18 @@ def main() -> None:
             **losses, **validation, **game_stats(records),
         }
         if args.eval_every and args.eval_games and iteration % args.eval_every == 0:
+            previous = previous_snapshot(args.run, iteration) if args.eval_previous else ""
             snapshot = os.path.join(args.run, "checkpoints", f"iter_{iteration:05d}.pt")
             checkpoint(snapshot, with_optimizer=False)
             record.update(evaluate(snapshot, args.eval_games, args.eval_simulations, args.seed + iteration,
-                                   args.eval_player_counts, args.eval_device, args.eval_opponents))
+                                   args.eval_player_counts, args.eval_device, args.eval_opponents, previous))
+            if args.eval_previous:
+                if previous:
+                    record["eval_prev_iteration"] = snapshot_iteration(previous)
+                for n in args.eval_player_counts:
+                    totals[f"progress_elo_{n}p"] += record.get(f"eval_{n}p_prev_elo_diff", 0)
+                    record[f"eval_{n}p_progress_elo"] = round(totals[f"progress_elo_{n}p"])
+                checkpoint(latest)  # keep the progress sums if the run stops now
         if args.save_buffer_every and iteration % args.save_buffer_every == 0:
             buffer.save(buffer_path)
         record["iteration_s"] = round(time.time() - t0, 1)
