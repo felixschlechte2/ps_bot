@@ -65,7 +65,9 @@ def main() -> None:
 
     start = time.time()
     results = []
-    with mp.Pool(args.workers) as pool:
+    # forkserver: workers start fresh, so bots on a GPU work even though the
+    # validation above may already have initialized CUDA in this process.
+    with mp.get_context("forkserver").Pool(args.workers) as pool:
         for i, r in enumerate(pool.imap_unordered(play_game, jobs), 1):
             results.append(r)
             print(f"\r{i}/{args.games} games", end="", file=sys.stderr, flush=True)
