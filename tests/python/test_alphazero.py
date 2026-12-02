@@ -242,3 +242,18 @@ def test_evaluation_against_reference_and_v1(tmp_path):
         assert record[f"eval_{n}p_v1_games"] == 2
         assert record[f"eval_{n}p_v1_elo_diff_low"] <= record[f"eval_{n}p_v1_elo_diff_high"]
         assert record[f"eval_{n}p_prev_games"] == 2 and f"eval_{n}p_prev_elo_diff" in record
+
+
+def test_evaluation_only_against_previous_snapshot(tmp_path):
+    from alphazero.train import evaluate
+
+    path, previous = str(tmp_path / "net.pt"), str(tmp_path / "prev.pt")
+    save_checkpoint(path, PsNet(TINY))
+    save_checkpoint(previous, PsNet(TINY))
+    record = evaluate(path, games=2, simulations=4, seed=1, player_counts=[2],
+                      opponents={"v1": "mcts:30:eval=v1:rounds=1"}, previous=previous, prev_games=3, fixed=False)
+    assert record["eval_2p_prev_games"] == 3
+    assert "eval_2p_elo" not in record and "eval_2p_v1_games" not in record
+    # without a previous snapshot the fixed opponents are always played
+    record = evaluate(path, games=2, simulations=4, seed=1, player_counts=[2], fixed=False)
+    assert record["eval_2p_games"] == 2

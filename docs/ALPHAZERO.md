@@ -121,7 +121,9 @@ snapshot, and log Elo (on the training device by default, `--eval-device`).
 Once the network beats the fixed opponents in every game their Elo hits a
 ceiling; the sum of the Elo differences between consecutive snapshots
 (`eval_{n}p_progress_elo`) keeps measuring progress (`--eval-previous 0` turns
-these games off).
+these games off). `--eval-prev-games 40` plays more games against the previous
+snapshot (less noise), `--eval-fixed-every 5` plays mcts:1000 and MCTS + v1
+only at every 5th evaluation (and whenever there is no previous snapshot).
 
 Loss = policy cross-entropy (targets: root visit distribution)
 + value cross-entropy (targets: final win shares per seat)
