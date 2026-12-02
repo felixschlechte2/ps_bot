@@ -69,6 +69,11 @@ DEFAULTS = dict(
     # differences (eval_{n}p_progress_elo); keeps measuring progress once the
     # fixed opponents lose every game.
     eval_previous=1,
+    eval_prev_games=0,    # games per player count vs the previous snapshot (0: eval_games)
+    # Play mcts:1000 and the eval_opponents only at every n-th evaluation (and
+    # whenever there is no previous snapshot); once the network wins all those
+    # games they cost time without measuring anything.
+    eval_fixed_every=1,
     save_buffer_every=10,
     seed=1,
     # Efficiency tricks (docs/ALPHAZERO.md):
@@ -123,7 +128,8 @@ def log(run: str, record: dict) -> None:
 
 
 def evaluate(checkpoint: str, games: int, simulations: int, seed: int, player_counts: list[int],
-             device: str = "cpu", opponents: dict[str, str] | None = None, previous: str = "") -> dict:
+             device: str = "cpu", opponents: dict[str, str] | None = None, previous: str = "",
+             prev_games: int = 0, fixed: bool = True) -> dict:
     """Plays the network against each opponent: with n players, one network
     seat (rotating) and n - 1 opponent seats, `games` games per opponent and
     player count. A win rate of 1/n is the fair share.
@@ -132,20 +138,22 @@ def evaluate(checkpoint: str, games: int, simulations: int, seed: int, player_co
     2000): eval_{n}p_elo with 95% interval. Against other opponents (tag ->
     bot spec, e.g. v1 -> MCTS + v1) the Elo *difference* to that opponent is
     reported: eval_{n}p_{tag}_elo_diff (> 0: the network is stronger).
-    `previous` (a checkpoint) is added as opponent "prev" with the same search."""
+    `previous` (a checkpoint) is added as opponent "prev" with the same search
+    and `prev_games` games (0: `games`). fixed=False skips the reference and
+    `opponents` (only sensible with `previous`)."""
     import multiprocessing as mp
     from tools import tournament
 
     start = time.time()
     spec = f"az:{checkpoint}:sims={simulations}:device={device}"
     ref = tournament.REFERENCE_BOT
-    opponents = {"ref": ref, **(opponents or {})}
+    opponents = {"ref": ref, **(opponents or {})} if fixed or not previous else {}
     if previous:
         opponents["prev"] = f"az:{previous}:sims={simulations}:device={device}"
     jobs = []
-    for i, opp in enumerate(opponents.values()):
+    for i, (tag, opp) in enumerate(opponents.items()):
         for n in player_counts:
-            for g in range(games):
+            for g in range((prev_games or games) if tag == "prev" else games):
                 seats = [opp] * n
                 seats[g % n] = spec
                 jobs.append((seats, seed * 1_000_003 + 100_000 * i + 1000 * n + g, 3))
@@ -324,8 +332,10 @@ def main() -> None:
             previous = previous_snapshot(args.run, iteration) if args.eval_previous else ""
             snapshot = os.path.join(args.run, "checkpoints", f"iter_{iteration:05d}.pt")
             checkpoint(snapshot, with_optimizer=False)
+            fixed = not previous or (iteration // args.eval_every) % max(1, args.eval_fixed_every) == 0
             record.update(evaluate(snapshot, args.eval_games, args.eval_simulations, args.seed + iteration,
-                                   args.eval_player_counts, args.eval_device, args.eval_opponents, previous))
+                                   args.eval_player_counts, args.eval_device, args.eval_opponents, previous,
+                                   args.eval_prev_games, fixed))
             if args.eval_previous:
                 if previous:
                     record["eval_prev_iteration"] = snapshot_iteration(previous)
