@@ -7,7 +7,9 @@ Examples (from the repository root):
     .venv/bin/python -m tools.arena mcts:1000 mcts:5000 random --games 60
 
 The number of specs is the number of players. Seats rotate between games so
-that every bot plays every seat equally often.
+that every bot plays every seat equally often. Games start with one random
+setup tree per player (--opening-moves), each opening played once per seat
+rotation.
 """
 
 from __future__ import annotations
@@ -22,14 +24,16 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tools.bots import make_bot, ps_engine  # noqa: E402
+from tools.tournament import random_opening  # noqa: E402
 
 
 def play_game(args) -> dict:
     """Plays one game; seat i is controlled by specs[order[i]]."""
-    specs, order, seed, revolutions = args
+    specs, order, seed, revolutions, opening_moves, opening_seed = args
     n = len(specs)
     bots = [make_bot(specs[order[i]], seed * 10 + i + 1) for i in range(n)]
     game = ps_engine.Game(n, revolutions)
+    random_opening(game, opening_moves, opening_seed)
     while game.phase != "game_over":
         game.apply(bots[game.current_player].choose(game))
     winners = game.winners()
@@ -48,6 +52,9 @@ def main() -> None:
     parser.add_argument("specs", nargs="+", help="one bot spec per player (2-4)")
     parser.add_argument("--games", type=int, default=100)
     parser.add_argument("--revolutions", type=int, default=3)
+    parser.add_argument("--opening-moves", type=int,
+                        help="random actions at the start of each game (default: one random setup tree per "
+                             "player; 0: off). Needed for deterministic bots like az")
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
@@ -60,8 +67,9 @@ def main() -> None:
 
     jobs = []
     for g in range(args.games):
-        order = [(i + g) % n for i in range(n)]  # rotate seats
-        jobs.append((args.specs, order, args.seed * 100003 + g, args.revolutions))
+        order = [(i + g) % n for i in range(n)]  # rotate seats; each opening once per rotation
+        jobs.append((args.specs, order, args.seed * 100003 + g, args.revolutions,
+                     n if args.opening_moves is None else args.opening_moves, args.seed * 100003 + g // n))
 
     start = time.time()
     results = []

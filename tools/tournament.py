@@ -1,6 +1,9 @@
 """Round-robin tournament between bots with win rates and Elo ratings.
 
-Every combination of bots plays --games games (seats rotate). Each game is
+Every combination of bots plays --games games (seats rotate). Games start
+with one random setup tree per player (--opening-moves), and each random
+opening is played once per seat rotation, so use a multiple of --players for
+--games. Each game is
 turned into pairwise results (winner beats everyone, the others are ordered by
 score; equal = draw), and Elo ratings are fitted to all pairwise results
 (Bradley-Terry maximum likelihood, the statistically exact form of Elo for a
@@ -47,23 +50,40 @@ REFERENCE_RATING = 2000.0
 # --- Playing -----------------------------------------------------------------
 
 
+def random_opening(game, moves: int, seed: int) -> None:
+    """Plays `moves` uniformly random legal actions (the first setup trees)."""
+    rng = random.Random(seed)
+    for _ in range(moves):
+        if game.phase == "game_over":
+            break
+        game.apply(rng.choice(game.legal_actions()))
+
+
 def play_game(job) -> dict:
-    """job = (bot specs per seat, seed, revolutions)."""
-    seats, seed, revolutions = job
+    """job = (bot specs per seat, seed, revolutions[, opening_moves, opening_seed]).
+    The game starts with `opening_moves` random actions: it has no chance
+    elements and the az bot plays deterministically, so without them repeated
+    games between the same bots would all be identical."""
+    seats, seed, revolutions, *opening = job
     bots = [make_bot(spec, seed * 10 + i + 1) for i, spec in enumerate(seats)]
     game = ps_engine.Game(len(seats), revolutions)
+    if opening:
+        random_opening(game, *opening)
     while game.phase != "game_over":
         game.apply(bots[game.current_player].choose(game))
     return {"seats": seats, "scores": game.final_scores(), "winners": game.winners()}
 
 
-def make_jobs(specs: list[str], players: int, games: int, seed: int, revolutions: int) -> list:
+def make_jobs(specs: list[str], players: int, games: int, seed: int, revolutions: int,
+              opening_moves: int = 0) -> list:
     jobs = []
     for combo in itertools.combinations(range(len(specs)), players):
         for g in range(games):
-            # Rotate seats so every bot of the combo plays every seat.
+            # Rotate seats so every bot of the combo plays every seat; each
+            # random opening is played once per rotation (paired games).
             order = [combo[(i + g) % players] for i in range(players)]
-            jobs.append(([specs[i] for i in order], seed * 1_000_003 + len(jobs), revolutions))
+            jobs.append(([specs[i] for i in order], seed * 1_000_003 + len(jobs), revolutions,
+                         opening_moves, seed * 1_000_003 + g // players))
     return jobs
 
 
@@ -147,6 +167,9 @@ def main() -> None:
     parser.add_argument("--games", type=int, default=100, help="games per bot combination")
     parser.add_argument("--players", type=int, default=2, choices=(2, 3, 4))
     parser.add_argument("--revolutions", type=int, default=3)
+    parser.add_argument("--opening-moves", type=int,
+                        help="random actions at the start of each game (default: --players, i.e. one random "
+                             "setup tree per player; 0: off). Needed for deterministic bots like az")
     parser.add_argument("--anchor", help=f"bot spec with the fixed rating (default: {REFERENCE_BOT})")
     parser.add_argument("--anchor-rating", type=float, default=REFERENCE_RATING)
     parser.add_argument("--no-reference", action="store_true",
@@ -170,7 +193,8 @@ def main() -> None:
     for spec in specs:
         make_bot(spec, 0)  # validate early
 
-    jobs = make_jobs(specs, args.players, args.games, args.seed, args.revolutions)
+    opening_moves = args.players if args.opening_moves is None else args.opening_moves
+    jobs = make_jobs(specs, args.players, args.games, args.seed, args.revolutions, opening_moves)
     start = time.time()
     games = []
     # forkserver: workers start fresh, so bots on a GPU work even though the
