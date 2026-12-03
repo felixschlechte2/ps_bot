@@ -135,3 +135,20 @@ def test_make_jobs_rotates_seats():
     assert len(jobs) == 3 * 4
     xy = [j[0] for j in jobs if set(j[0]) == {"x", "y"}]
     assert xy.count(["x", "y"]) == xy.count(["y", "x"]) == 2
+
+
+def test_make_jobs_pairs_random_openings():
+    jobs = tournament.make_jobs(["x", "y", "z"], 3, 6, 1, 3, opening_moves=3)
+    assert [j[3] for j in jobs] == [3] * 6
+    seeds = [j[4] for j in jobs]  # one opening per round of 3 rotations
+    assert seeds[0] == seeds[1] == seeds[2] != seeds[3] == seeds[4] == seeds[5]
+    assert sorted(j[0][0] for j in jobs[:3]) == ["x", "y", "z"]
+
+
+def test_random_opening_plays_setup_moves():
+    game = ps_engine.Game(3, 1)
+    tournament.random_opening(game, 3, 5)
+    other = ps_engine.Game(3, 1)
+    tournament.random_opening(other, 3, 5)
+    assert game.legal_actions() == other.legal_actions()  # same seed, same opening
+    assert game.current_player == 0 and game.phase == "setup"

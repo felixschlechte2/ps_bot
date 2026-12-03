@@ -75,8 +75,10 @@ Plays every pairing (or every group with `--players 3/4`), then prints Elo
 ratings (Bradley-Terry fit, 95% bootstrap intervals), win rates, average points
 and a head-to-head table. Ratings use a fixed reference, `mcts:1000` = 2000
 (added automatically), so results of different tournaments are comparable; on
-this scale the random bot is at about 1000. `tools/arena.py` is the quick
-version for one matchup.
+this scale the random bot is at about 1000. Games start with one random setup
+tree per player, each opening played in every seat rotation (`--opening-moves`;
+needed for deterministic bots like az). `tools/arena.py` is the quick version
+for one matchup.
 
 ## AlphaZero
 
@@ -91,7 +93,7 @@ python -m alphazero.train --preset cluster --run runs/az1 --device cuda
 .venv/bin/python -m tools.tournament az:runs/az1 mcts:ms=50 --games 100
 ```
 
-Google Colab: `notebooks/colab_train.ipynb`.
+Google Colab: `notebooks/colab_train.ipynb` ([open in Colab](https://colab.research.google.com/github/felixschlechte2/ps_bot/blob/main/notebooks/colab_train.ipynb), then Runtime → Run all).
 
 ## Web UI (German)
 

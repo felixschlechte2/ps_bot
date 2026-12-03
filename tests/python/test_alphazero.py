@@ -237,11 +237,11 @@ def test_evaluation_against_reference_and_v1(tmp_path):
     save_checkpoint(previous, PsNet(TINY))
     record = evaluate(path, games=2, simulations=4, seed=1, player_counts=[2, 3],
                       opponents={"v1": "mcts:30:eval=v1:rounds=1"}, previous=previous)
-    for n in (2, 3):
-        assert record[f"eval_{n}p_games"] == 2 and f"eval_{n}p_elo" in record
-        assert record[f"eval_{n}p_v1_games"] == 2
+    for n in (2, 3):  # rounded up to whole rounds (each opening in every seat)
+        assert record[f"eval_{n}p_games"] == n and f"eval_{n}p_elo" in record
+        assert record[f"eval_{n}p_v1_games"] == n
         assert record[f"eval_{n}p_v1_elo_diff_low"] <= record[f"eval_{n}p_v1_elo_diff_high"]
-        assert record[f"eval_{n}p_prev_games"] == 2 and f"eval_{n}p_prev_elo_diff" in record
+        assert record[f"eval_{n}p_prev_games"] == n and f"eval_{n}p_prev_elo_diff" in record
 
 
 def test_evaluation_only_against_previous_snapshot(tmp_path):
@@ -252,8 +252,24 @@ def test_evaluation_only_against_previous_snapshot(tmp_path):
     save_checkpoint(previous, PsNet(TINY))
     record = evaluate(path, games=2, simulations=4, seed=1, player_counts=[2],
                       opponents={"v1": "mcts:30:eval=v1:rounds=1"}, previous=previous, prev_games=3, fixed=False)
-    assert record["eval_2p_prev_games"] == 3
+    assert record["eval_2p_prev_games"] == 4  # 3 rounded up to whole rounds
     assert "eval_2p_elo" not in record and "eval_2p_v1_games" not in record
     # without a previous snapshot the fixed opponents are always played
     record = evaluate(path, games=2, simulations=4, seed=1, player_counts=[2], fixed=False)
     assert record["eval_2p_games"] == 2
+
+
+def test_random_openings_make_az_games_differ(tmp_path):
+    """The az bot is deterministic and the game has no chance elements: the
+    same opening repeats the game exactly, different openings do not."""
+    from tools import tournament
+
+    path = str(tmp_path / "net.pt")
+    save_checkpoint(path, PsNet(TINY))
+    a, b = f"az:{path}:sims=4", f"az:{path}:sims=4:c_puct=2"
+    plain = [tournament.play_game(([a, b], seed, 1)) for seed in (1, 2)]
+    assert plain[0]["scores"] == plain[1]["scores"]  # bot seeds change nothing
+    same = [tournament.play_game(([a, b], seed, 1, 2, 7)) for seed in (1, 2)]
+    assert same[0]["scores"] == same[1]["scores"]
+    openings = {tuple(tournament.play_game(([a, b], 1, 1, 2, s))["scores"]) for s in range(6)}
+    assert len(openings) > 1

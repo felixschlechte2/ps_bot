@@ -52,6 +52,12 @@ PRESETS = {
     "local": dict(d_model=128, layers=4, heads=8, ff=512, parallel_games=128, simulations=128, fast_simulations=32,
                   games_per_iteration=64, iterations=1000, batch_size=256, buffer_size=200_000,
                   min_buffer=5_000, eval_every=10, eval_games=40),
+    # One Colab GPU (e.g. T4), used by notebooks/colab_train.ipynb. Colab
+    # settings belong here: the notebook pulls the repository on every run.
+    "colab": dict(d_model=256, layers=8, heads=8, ff=1024, parallel_games=512, simulations=400, fast_simulations=64,
+                  games_per_iteration=256, iterations=100_000, batch_size=1024, buffer_size=500_000,
+                  min_buffer=50_000, eval_every=20, eval_games=20, eval_prev_games=40, eval_fixed_every=5,
+                  save_buffer_every=5),
     # GPU cluster.
     "cluster": dict(d_model=256, layers=8, heads=8, ff=1024, parallel_games=1024, simulations=400, fast_simulations=64,
                     games_per_iteration=512, iterations=100_000, batch_size=1024,
@@ -140,7 +146,13 @@ def evaluate(checkpoint: str, games: int, simulations: int, seed: int, player_co
     reported: eval_{n}p_{tag}_elo_diff (> 0: the network is stronger).
     `previous` (a checkpoint) is added as opponent "prev" with the same search
     and `prev_games` games (0: `games`). fixed=False skips the reference and
-    `opponents` (only sensible with `previous`)."""
+    `opponents` (only sensible with `previous`).
+
+    Each game starts with one random setup tree per player, and each such
+    opening is played with the network in every seat (game counts are rounded
+    up to a multiple of n). Without that, network vs previous snapshot would
+    repeat the same n games: the game has no chance elements and the search
+    plays deterministically."""
     import multiprocessing as mp
     from tools import tournament
 
@@ -153,10 +165,13 @@ def evaluate(checkpoint: str, games: int, simulations: int, seed: int, player_co
     jobs = []
     for i, (tag, opp) in enumerate(opponents.items()):
         for n in player_counts:
-            for g in range((prev_games or games) if tag == "prev" else games):
+            count = (prev_games or games) if tag == "prev" else games
+            for g in range(math.ceil(count / n) * n):  # whole rounds: each opening in every seat
                 seats = [opp] * n
                 seats[g % n] = spec
-                jobs.append((seats, seed * 1_000_003 + 100_000 * i + 1000 * n + g, 3))
+                # One random setup tree per player, shared by the n games of a round.
+                jobs.append((seats, seed * 1_000_003 + 100_000 * i + 1000 * n + g, 3,
+                             n, seed * 1_000_003 + 1000 * n + g // n))
     with mp.get_context("forkserver").Pool(min(os.cpu_count() or 1, 12)) as pool:
         results = list(pool.imap_unordered(tournament.play_game, jobs))
     rng = random.Random(seed)

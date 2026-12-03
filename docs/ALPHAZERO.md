@@ -125,6 +125,15 @@ these games off). `--eval-prev-games 40` plays more games against the previous
 snapshot (less noise), `--eval-fixed-every 5` plays mcts:1000 and MCTS + v1
 only at every 5th evaluation (and whenever there is no previous snapshot).
 
+Every evaluation game starts with one random setup tree per player, and each
+opening is played with the network in every seat (game counts are rounded up
+to a multiple of the player count, e.g. 40 -> 42 at 3 players). The game has no
+chance elements and the search plays deterministically, so without random
+openings network vs previous snapshot would only repeat n different games
+(logs up to commit c2376b2: those `prev` results and the progress Elo are not
+meaningful). `tools/tournament.py` and `tools/arena.py` do the same by default
+(`--opening-moves`).
+
 Loss = policy cross-entropy (targets: root visit distribution)
 + value cross-entropy (targets: final win shares per seat)
 + `score_weight` x score MSE.
@@ -142,7 +151,11 @@ python -m alphazero.train --preset cluster --run runs/az1 --device cuda \
 
 **Google Colab:** `notebooks/colab_train.ipynb` builds the engine, creates or
 loads the teacher data and trains with checkpoints in Google Drive; rerunning
-the notebook after a disconnect resumes the run.
+the notebook after a disconnect resumes the run. Open it from GitHub
+(https://colab.research.google.com/github/felixschlechte2/ps_bot/blob/main/notebooks/colab_train.ipynb)
+and use Runtime -> Run all. Its settings are the `colab` preset in
+`alphazero/train.py` (the notebook pulls the repository on every run), single
+values can be overridden with `EXTRA_ARGS` in the notebook.
 
 Any preset value can be overridden, e.g. `--simulations 400 --player-counts 2,3,4`.
 Starting again with the same `--run` resumes from the latest checkpoint and the
