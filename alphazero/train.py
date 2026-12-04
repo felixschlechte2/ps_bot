@@ -54,10 +54,11 @@ PRESETS = {
                   min_buffer=5_000, eval_every=10, eval_games=40),
     # One Colab GPU (e.g. T4), used by notebooks/colab_train.ipynb. Colab
     # settings belong here: the notebook pulls the repository on every run.
+    # lr: run az1 trained at 1e-3 up to iteration ~190 (plateau), then 3e-4.
     "colab": dict(d_model=256, layers=8, heads=8, ff=1024, parallel_games=512, simulations=400, fast_simulations=64,
                   games_per_iteration=256, iterations=100_000, batch_size=1024, buffer_size=500_000,
                   min_buffer=50_000, eval_every=20, eval_games=20, eval_prev_games=40, eval_fixed_every=5,
-                  save_buffer_every=5),
+                  save_buffer_every=5, lr=3e-4),
     # GPU cluster.
     "cluster": dict(d_model=256, layers=8, heads=8, ff=1024, parallel_games=1024, simulations=400, fast_simulations=64,
                     games_per_iteration=512, iterations=100_000, batch_size=1024,
