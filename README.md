@@ -77,8 +77,11 @@ and a head-to-head table. Ratings use a fixed reference, `mcts:1000` = 2000
 (added automatically), so results of different tournaments are comparable; on
 this scale the random bot is at about 1000. Games start with one random setup
 tree per player, each opening played in every seat rotation (`--opening-moves`;
-needed for deterministic bots like az). `tools/arena.py` is the quick version
-for one matchup.
+needed for deterministic bots like az). For 3-4 players with many bots,
+`--tables N` draws N random mixed tables (each bot about equally often) instead
+of all combinations. With `--out`, every game is saved right away and the same
+command resumes an interrupted run. `tools/arena.py` is the quick version for
+one matchup.
 
 ## AlphaZero
 

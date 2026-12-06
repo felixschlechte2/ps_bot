@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 
@@ -152,3 +153,47 @@ def test_random_opening_plays_setup_moves():
     tournament.random_opening(other, 3, 5)
     assert game.legal_actions() == other.legal_actions()  # same seed, same opening
     assert game.current_player == 0 and game.phase == "setup"
+
+
+def test_table_jobs_are_mixed_and_balanced():
+    specs = [f"b{i}" for i in range(7)]
+    jobs = tournament.make_table_jobs(specs, 4, 70, 1, 3, opening_moves=4)
+    assert len(jobs) == 70 * 4
+    for t in range(70):
+        round_ = jobs[4 * t:4 * t + 4]
+        assert len(set(round_[0][0])) == 4  # four different bots at a table
+        assert len({j[4] for j in round_}) == 1  # one opening per table
+        assert sorted(j[0][0] for j in round_) == sorted(round_[0][0])  # every bot in seat 0 once
+    counts = [sum(j[0].count(s) for j in jobs[::4]) for s in specs]
+    assert max(counts) - min(counts) <= 2  # 70 * 4 / 7 = 40 tables per bot
+
+
+def test_expand_specs_globs_checkpoints(tmp_path):
+    for i in (20, 40):
+        (tmp_path / f"iter_{i:05d}.pt").write_bytes(b"")
+    specs = tournament.expand_specs([f"az:{tmp_path}/iter_*.pt:sims=8", "random"])
+    assert specs == [f"az:{tmp_path}/iter_00020.pt:sims=8", f"az:{tmp_path}/iter_00040.pt:sims=8", "random"]
+    with pytest.raises(ValueError):
+        tournament.expand_specs([f"az:{tmp_path}/none_*.pt"])
+
+
+def test_tournament_resumes_from_game_log(tmp_path, monkeypatch, capsys):
+    out = tmp_path / "t.json"
+    argv = ["tournament", "random", "greedy:basic", "mcts:20", "--players", "3", "--tables", "2",
+            "--no-reference", "--workers", "1", "--bootstrap", "5", "--out", str(out)]
+    monkeypatch.setattr(sys, "argv", argv)
+    tournament.main()
+    log = tmp_path / "t.games.jsonl"
+    lines = log.read_text().splitlines()
+    assert len(lines) == 1 + 6 and json.loads(out.read_text())["games"]
+    log.write_text("\n".join(lines[:4]) + "\n" + lines[4][:10])  # interrupted mid-write
+    tournament.main()
+    assert "resuming: 3 of 6" in capsys.readouterr().err
+    rest = log.read_text().splitlines()[1:]
+    assert rest[3] == lines[4][:10]  # the cut-off line stays alone on its line
+    records = [json.loads(x) for i, x in enumerate(rest) if i != 3]
+    assert sorted(r["job"] for r in records) == list(range(6))
+    monkeypatch.setattr(sys, "argv", argv[:-1] + [str(tmp_path / "x.json"), "--seed", "2"])
+    (tmp_path / "x.games.jsonl").write_text(lines[0] + "\n")  # header of other settings
+    with pytest.raises(SystemExit):
+        tournament.main()

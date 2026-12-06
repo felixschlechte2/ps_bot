@@ -1,11 +1,13 @@
 """Round-robin tournament between bots with win rates and Elo ratings.
 
-Every combination of bots plays --games games (seats rotate). Games start
-with one random setup tree per player (--opening-moves), and each random
-opening is played once per seat rotation, so use a multiple of --players for
---games. Each game is
-turned into pairwise results (winner beats everyone, the others are ordered by
-score; equal = draw), and Elo ratings are fitted to all pairwise results
+Every combination of bots plays --games games (seats rotate), or, with
+--tables, random mixed tables of different bots are drawn (each bot about
+equally often; for 3-4 players with many bots, where all combinations would be
+far too many). Games start with one random setup tree per player
+(--opening-moves), and each random opening is played once per seat rotation,
+so use a multiple of --players for --games. Each game is turned into pairwise
+results (winner beats everyone, the others are ordered by score; equal =
+draw), and Elo ratings are fitted to all pairwise results
 (Bradley-Terry maximum likelihood, the statistically exact form of Elo for a
 fixed set of games). 95% intervals come from bootstrapping over games.
 
@@ -15,7 +17,11 @@ Examples (from the repository root):
         mcts:3000 --games 200 --out results/eval_vs_plain.json
     .venv/bin/python -m tools.tournament random mcts:300 mcts:1000 greedy:basic --players 4
 
-Bot specs: see tools/bots.py.
+Bot specs: see tools/bots.py. A wildcard in an az checkpoint path adds one bot
+per matching file: az:runs/az1/checkpoints/iter_*.pt:sims=200
+
+With --out, every finished game is appended to <out>.games.jsonl; running the
+same command again after an interruption skips the games already played.
 
 Fixed reference: mcts:1000 is always rated 2000 (it is added automatically if
 it is not listed), so ratings from different tournaments are comparable.
@@ -28,6 +34,7 @@ the first listed bot instead without adding mcts:1000.
 from __future__ import annotations
 
 import argparse
+import glob
 import itertools
 import json
 import math
@@ -85,6 +92,77 @@ def make_jobs(specs: list[str], players: int, games: int, seed: int, revolutions
             jobs.append(([specs[i] for i in order], seed * 1_000_003 + len(jobs), revolutions,
                          opening_moves, seed * 1_000_003 + g // players))
     return jobs
+
+
+def make_table_jobs(specs: list[str], players: int, tables: int, seed: int, revolutions: int,
+                    opening_moves: int = 0) -> list:
+    """Mixed tables as in a real tournament: `tables` random tables of
+    `players` different bots, each bot about equally often (drawn from
+    reshuffled rounds of all bots). Each table plays one random opening once
+    per seat rotation, so every bot of the table plays every seat."""
+    rng = random.Random(seed)
+    queue: list[int] = []
+    jobs = []
+    for t in range(tables):
+        table: list[int] = []
+        while len(table) < players:
+            if not any(b not in table for b in queue):
+                fresh = list(range(len(specs)))
+                rng.shuffle(fresh)
+                queue += fresh
+            table.append(queue.pop(next(k for k, b in enumerate(queue) if b not in table)))
+        for r in range(players):
+            order = table[r:] + table[:r]
+            jobs.append(([specs[i] for i in order], seed * 1_000_003 + len(jobs), revolutions,
+                         opening_moves, seed * 1_000_003 + 500_000 + t))
+    return jobs
+
+
+def expand_specs(specs: list[str]) -> list[str]:
+    """az specs with a wildcard in the checkpoint path become one spec per
+    matching file (sorted), e.g. az:runs/az1/checkpoints/iter_*.pt:sims=200."""
+    out = []
+    for spec in specs:
+        kind, _, rest = spec.partition(":")
+        path, sep, options = rest.partition(":")
+        if kind == "az" and any(c in path for c in "*?["):
+            matches = sorted(glob.glob(path))
+            if not matches:
+                raise ValueError(f"no checkpoint matches {path}")
+            out += [f"az:{m}{sep}{options}" for m in matches]
+        else:
+            out.append(spec)
+    return out
+
+
+def short_name(spec: str) -> str:
+    """az:runs/az1/checkpoints/iter_00200.pt:sims=200 -> az:iter_00200:sims=200 (for printing)."""
+    kind, _, rest = spec.partition(":")
+    if kind != "az":
+        return spec
+    path, sep, options = rest.partition(":")
+    return f"az:{os.path.splitext(os.path.basename(path))[0]}{sep}{options}"
+
+
+def _play_indexed(item):
+    index, job = item
+    return index, play_game(job)
+
+
+def load_finished(path: str, header: dict) -> dict[int, dict]:
+    """Games already played by an interrupted run with the same settings."""
+    if not os.path.exists(path):
+        return {}
+    lines = []
+    with open(path) as f:
+        for line in f:
+            try:
+                lines.append(json.loads(line))
+            except json.JSONDecodeError:  # last line cut off by the interruption
+                pass
+    if not lines or lines[0].get("header") != header:
+        raise SystemExit(f"{path} belongs to a tournament with other settings; delete it or use another --out")
+    return {rec["job"]: rec["game"] for rec in lines[1:]}
 
 
 # --- Rating ------------------------------------------------------------------
@@ -165,6 +243,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("specs", nargs="+", help="bot specs (at least 2, all different)")
     parser.add_argument("--games", type=int, default=100, help="games per bot combination")
+    parser.add_argument("--tables", type=int,
+                        help="instead of all combinations: this many random mixed tables, each played once "
+                             "per seat rotation (games = tables x players); for 3-4 players with many bots")
     parser.add_argument("--players", type=int, default=2, choices=(2, 3, 4))
     parser.add_argument("--revolutions", type=int, default=3)
     parser.add_argument("--opening-moves", type=int,
@@ -177,10 +258,14 @@ def main() -> None:
     parser.add_argument("--bootstrap", type=int, default=300, help="resamples for the 95%% interval")
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--out", help="write all games and results to this JSON file")
+    parser.add_argument("--out", help="write all games and results to this JSON file; every finished game "
+                                       "also goes to <out>.games.jsonl, and a rerun resumes from there")
     args = parser.parse_args()
 
-    specs = list(args.specs)
+    try:
+        specs = expand_specs(args.specs)
+    except ValueError as e:
+        parser.error(str(e))
     if not args.no_reference and not args.anchor and REFERENCE_BOT not in specs:
         specs.append(REFERENCE_BOT)
     if len(set(specs)) != len(specs):
@@ -194,17 +279,54 @@ def main() -> None:
         make_bot(spec, 0)  # validate early
 
     opening_moves = args.players if args.opening_moves is None else args.opening_moves
-    jobs = make_jobs(specs, args.players, args.games, args.seed, args.revolutions, opening_moves)
+    if args.tables:
+        jobs = make_table_jobs(specs, args.players, args.tables, args.seed, args.revolutions, opening_moves)
+    else:
+        jobs = make_jobs(specs, args.players, args.games, args.seed, args.revolutions, opening_moves)
+
+    finished: dict[int, dict] = {}
+    log_file = None
+    if args.out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        log_path = os.path.splitext(args.out)[0] + ".games.jsonl"
+        header = {"specs": specs, "players": args.players, "games": args.games, "tables": args.tables,
+                  "revolutions": args.revolutions, "opening_moves": opening_moves, "seed": args.seed}
+        finished = load_finished(log_path, header)
+        new_log = not os.path.exists(log_path)
+        if not new_log:
+            with open(log_path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                cut_off = f.tell() > 0 and (f.seek(-1, os.SEEK_END), f.read(1))[1] != b"\n"
+        log_file = open(log_path, "a")
+        if not new_log and cut_off:
+            log_file.write("\n")  # start after the cut-off line
+        if new_log:
+            log_file.write(json.dumps({"header": header}) + "\n")
+            log_file.flush()
+        if finished:
+            print(f"resuming: {len(finished)} of {len(jobs)} games already played ({log_path})", file=sys.stderr)
+    # Random order, so an interrupted run still covers all bots evenly.
+    todo = [(i, job) for i, job in enumerate(jobs) if i not in finished]
+    random.Random(args.seed).shuffle(todo)
+
     start = time.time()
-    games = []
     # forkserver: workers start fresh, so bots on a GPU work even though the
     # validation above may already have initialized CUDA in this process.
     with mp.get_context("forkserver").Pool(args.workers) as pool:
-        for i, g in enumerate(pool.imap_unordered(play_game, jobs), 1):
-            games.append(g)
-            print(f"\r{i}/{len(jobs)} games", end="", file=sys.stderr, flush=True)
+        for k, (i, g) in enumerate(pool.imap_unordered(_play_indexed, todo), 1):
+            finished[i] = g
+            if log_file:
+                log_file.write(json.dumps({"job": i, "game": g}) + "\n")
+                log_file.flush()
+            rate = k / (time.time() - start)
+            left = (len(todo) - k) / rate / 3600
+            print(f"\r{len(finished)}/{len(jobs)} games, about {left:.1f} h left ", end="",
+                  file=sys.stderr, flush=True)
     print(file=sys.stderr)
+    if log_file:
+        log_file.close()
     elapsed = time.time() - start
+    games = [finished[i] for i in sorted(finished)]
 
     elo = fit_elo(specs, games, anchor, args.anchor_rating)
     rng = random.Random(args.seed)
@@ -222,13 +344,16 @@ def main() -> None:
 
     print(f"{len(games)} games, {args.players} players per game, {elapsed:.1f} s")
     print(f"Elo anchor: {anchor} = {args.anchor_rating:.0f}\n")
-    width = max(len(s) for s in specs) + 2
+    names = {s: short_name(s) for s in specs}
+    if len(set(names.values())) < len(specs):  # same file names in different directories
+        names = {s: s for s in specs}
+    width = max(len(n) for n in names.values()) + 2
     print(f"{'#':>2}  {'bot':<{width}} {'Elo':>6} {'95% interval':>15} {'win rate':>9} {'avg points':>11} {'games':>6}")
     ranked = sorted(specs, key=lambda s: -elo[s])
     for rank, s in enumerate(ranked, 1):
         st = summary["stats"][s]
         lo, hi = interval[s]
-        print(f"{rank:>2}  {s:<{width}} {elo[s]:>6.0f} {f'[{lo:.0f}, {hi:.0f}]':>15} "
+        print(f"{rank:>2}  {names[s]:<{width}} {elo[s]:>6.0f} {f'[{lo:.0f}, {hi:.0f}]':>15} "
               f"{100 * st['wins'] / st['games']:>8.1f}% {st['points'] / st['games']:>11.1f} {st['games']:>6}")
 
     print("\nHead to head (row's score against column, in %):")
@@ -242,7 +367,6 @@ def main() -> None:
         print(f"{short[i]:>4} " + " ".join(cells))
 
     if args.out:
-        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         with open(args.out, "w") as f:
             json.dump({
                 "args": vars(args),
