@@ -187,6 +187,22 @@ commit, versions and GPU at every (re)start); the same values go to TensorBoard
 .venv/bin/python -m tools.tournament az:runs/az1:sims=200 mcts:ms=50:eval=v1:rounds=2 --games 100
 ```
 
+Snapshot tournament: all evaluation snapshots of a run (a wildcard in the
+checkpoint path adds one bot per file) against the classic bots, with mixed
+tables for 3 and 4 players. Every game is saved to `<out>.games.jsonl`; after
+an interruption the same command continues where it stopped.
+
+```bash
+B="random mcts:5000 mcts:3000:eval=v1:rounds=2 mcts:20000:eval=v1:rounds=2"  # + mcts:1000 (added)
+N="az:runs/az1/checkpoints/iter_*.pt:sims=200"
+.venv/bin/python -m tools.tournament "$N" $B --players 2 --games 10 --out results/snap_2p.json
+.venv/bin/python -m tools.tournament "$N" $B --players 3 --tables 135 --out results/snap_3p.json
+.venv/bin/python -m tools.tournament "$N" $B --players 4 --tables 75 --out results/snap_4p.json
+```
+
+On a 12-thread laptop CPU a network at 200 simulations makes about 4 moves per
+second in total (12 processes, ~4.5 GB RAM with 6 networks).
+
 In the UI choose "AlphaZero" as a seat; it uses the newest checkpoint under
 `runs/` (setting `az_checkpoint`) with the configured number of simulations.
 
