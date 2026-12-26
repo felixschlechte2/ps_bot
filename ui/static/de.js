@@ -23,6 +23,8 @@ const DE = {
   start: "Starten",
   cancel: "Abbrechen",
   players: "Spieler",
+  namePlaceholder: "Name (optional)",
+  nameLabel: (color) => `Name für ${color}`,
   revolutions: "Sonnenumläufe",
   shadowRestriction: "Kein Pflanzen/Wachsen im Schatten (fortgeschritten)",
   mctsIterations: "MCTS-Simulationen pro Aktion",

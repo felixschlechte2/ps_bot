@@ -144,6 +144,8 @@ summary { cursor: pointer; font-weight: 600; }
 dialog { border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; min-width: 320px; }
 dialog h2 { margin: 0 0 12px; font-size: 17px; }
 dialog form > label, #seats label { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0; }
+#seats label { display: grid; grid-template-columns: 5em minmax(0, 1fr) auto; align-items: center; }
+#seats label input { min-width: 0; }
 dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 16px 0 0; }
 
 #toast {

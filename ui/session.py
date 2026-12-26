@@ -15,6 +15,7 @@ sys.path.insert(0, os.environ.get("PS_BUILD_DIR", os.path.join(ROOT, "build")))
 import ps_engine  # noqa: E402
 
 SEAT_TYPES = ("human", "random", "mcts", "az")
+MAX_NAME = 20
 
 
 @dataclass
@@ -26,6 +27,7 @@ class Settings:
     mcts_iterations: int = 5000
     az_checkpoint: str = "latest"  # .pt file, run directory or newest under runs/
     az_simulations: int = 200
+    names: list[str] = field(default_factory=list)  # optional, one per seat; "" = colour name
 
     def validate(self) -> None:
         if not 2 <= self.num_players <= 4:
@@ -34,6 +36,12 @@ class Settings:
             raise ValueError("revolutions must be 3 or 4")
         if len(self.seats) != self.num_players or any(s not in SEAT_TYPES for s in self.seats):
             raise ValueError(f"seats must be {self.num_players} entries of {SEAT_TYPES}")
+        if self.names:
+            if len(self.names) != self.num_players or not all(isinstance(n, str) for n in self.names):
+                raise ValueError(f"names must be {self.num_players} strings (or left out)")
+            self.names = [n.strip() for n in self.names]
+            if any(len(n) > MAX_NAME for n in self.names):
+                raise ValueError(f"names can have at most {MAX_NAME} characters")
         if not 10 <= self.mcts_iterations <= 200_000:
             raise ValueError("mcts_iterations must be between 10 and 200000")
         if "az" in self.seats:
