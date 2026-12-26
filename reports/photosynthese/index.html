@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Photosynthese bot report</title>
-<meta name="claude:search" content="A research report on a bot for the board game Photosynthese (Photosynthesis), in eight tabs: Monte Carlo Tree Search with an animated, clickable search tree for tic-tac-toe and its pseudocode, the hand-made scoring function, how AlphaZero works with an interactive PUCT example, a comparison of plain MCTS, MCTS with the scoring function and the network-guided search, the system and network architecture, training facts and curves, the evaluation method, and the results with Elo over training. Charts, diagrams and formulas on a light grey page, like a lab report or technical explainer.">
+<meta name="claude:search" content="A research report on a bot for the board game Photosynthese (Photosynthesis), in nine tabs: an overview with the main result and a guide to the tabs, Monte Carlo Tree Search with an animated, clickable search tree for tic-tac-toe and its pseudocode, the hand-made scoring function, how AlphaZero works with an interactive PUCT example, a comparison of plain MCTS, MCTS with the scoring function and the network-guided search, the system and network architecture, training facts and curves, the evaluation method, and the results with Elo over training. Charts, diagrams and formulas on a light grey page, like a lab report or technical explainer.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
@@ -155,6 +155,18 @@ pre.code span.off{opacity:.35}
 .polbar .pb span{border-radius:4px}
 .polbar .pl{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.85rem}
 .polbar .pl>span{display:inline-flex;align-items:center;gap:6px}
+.ovgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+@media(max-width:700px){.ovgrid{grid-template-columns:1fr}}
+.ovgrid h4{margin:0 0 6px;font-size:1rem}
+.ovgrid .bars{margin:0}
+.ovgrid .bars .r{grid-template-columns:minmax(0,7.5em) minmax(0,1fr) 3.2em}
+.tabcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin:14px 0}
+.tc{display:grid;grid-template-rows:auto auto 1fr auto;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;color:var(--ink);text-decoration:none}
+.tc:hover{border-color:var(--accent)}
+.tc .tn{font-family:var(--mono);color:var(--edge);font-size:.85rem}
+.tc b{font-family:var(--display);font-size:1.15rem;color:var(--accent)}
+.tc>span:not(.tn){font-size:.92rem;color:var(--muted)}
+.tc em{font-style:normal;font-family:var(--mono);font-size:.74rem;color:var(--c4);justify-self:start;border:1px solid currentColor;border-radius:999px;padding:0 8px;margin-top:6px}
 table.cmp td.chg{background:var(--c4b)}
 table.cmp td:first-child{font-weight:600;white-space:nowrap}
 .heat{display:grid;gap:2px;font-family:var(--mono);font-size:.74rem}
@@ -178,6 +190,7 @@ aside.src ul{margin:0;padding-left:1.1em}
   <p>How our bot for the board game Photosynthese learned to beat hand-written search. From plain Monte Carlo Tree Search and a scoring function we wrote ourselves to AlphaZero self-play training. One network plays 2, 3 and 4 players.</p>
   <p class="meta">Training run az1 up to iteration 237 · snapshot tournament of 1,446 games · code: <a href="https://github.com/felixschlechte2/ps_bot">github.com/felixschlechte2/ps_bot</a></p>
   <nav class="tabs" aria-label="Sections">
+    <a href="#overview" data-tab="overview">Overview</a>
     <a href="#mcts" data-tab="mcts"><b>1</b>MCTS</a>
     <a href="#scoring" data-tab="scoring"><b>2</b>Scoring function</a>
     <a href="#alphazero" data-tab="alphazero"><b>3</b>AlphaZero</a>
@@ -189,8 +202,32 @@ aside.src ul{margin:0;padding-left:1.1em}
   </nav>
 </header>
 
+<!-- ================= OVERVIEW ================= -->
+<section role="tabpanel" id="overview">
+  <p class="kicker">Overview</p>
+  <h2>A self-taught network beats every hand-written bot for Photosynthese, at 2, 3 and 4 players</h2>
+  <p class="lead">Photosynthese is a board game for 2 to 4 players: you grow trees in the light of a sun that moves around the board, and you score by harvesting them. This report follows one project from start to end. First come classic bots, then a scoring function we wrote ourselves, then an AlphaZero network that learned only from games against itself on a free Colab GPU. It explains how each bot works, how the network was built and trained, and how strong each bot is.</p>
+
+  <figure class="fig"><div class="ovgrid" id="ovbars"></div>
+    <figcaption>Best bot of each kind in the snapshot tournament, Elo with <code>mcts:1000</code> = 1500 at each player count. Each player count is a separate scale.</figcaption></figure>
+  <div class="facts" id="ovfacts"></div>
+
+  <h3>What is in the tabs</h3>
+  <p class="sub">The first five tabs explain how the bots think, the next two how we trained and measured them, the last one what came out. The method tabs show the maths, and every tab has at least one picture; the ones marked "interactive" let you run the method yourself.</p>
+  <div class="tabcards">
+    <a class="tc" href="#mcts"><span class="tn">1</span><b>MCTS</b><span>Monte Carlo Tree Search: the four steps, the UCT formula, the algorithm as pseudocode, and a tic-tac-toe search tree you can run, animate and click through.</span><em>interactive</em></a>
+    <a class="tc" href="#scoring"><span class="tn">2</span><b>Scoring function</b><span>Our function v1 that values a position by tokens, light and trees, with weights that change over the game, and how MCTS uses it after short rollouts.</span><em>interactive</em></a>
+    <a class="tc" href="#alphazero"><span class="tn">3</span><b>AlphaZero</b><span>The self-play training loop, PUCT search guided by the network, the training loss and the tricks that made training faster.</span><em>interactive</em></a>
+    <a class="tc" href="#hybrid"><span class="tn">4</span><b>MCTS + v1 / net</b><span>Plain MCTS, MCTS with the scoring function and the AlphaZero search side by side: only two parts change. The same tree demo with a switch between the three.</span><em>interactive</em></a>
+    <a class="tc" href="#arch"><span class="tn">5</span><b>Architecture</b><span>How the C++ engine and the GPU work together, the 42 input tokens, one transformer layer, the three outputs and where the 6.5 million parameters are.</span></a>
+    <a class="tc" href="#training"><span class="tn">6</span><b>Training</b><span>GPU hours, games and positions, where the time went, learning curves and all settings of run az1.</span></a>
+    <a class="tc" href="#evaluation"><span class="tn">7</span><b>Evaluation</b><span>The tournament: random openings played from every seat, mixed tables, and how Bradley–Terry Elo with confidence intervals is computed.</span></a>
+    <a class="tc" href="#results"><span class="tn">8</span><b>Results</b><span>Elo over training against the classic bots for 2, 3 and 4 players, all ratings, head-to-head scores and what we conclude.</span></a>
+  </div>
+</section>
+
 <!-- ================= 1 MCTS ================= -->
-<section role="tabpanel" id="mcts">
+<section role="tabpanel" id="mcts" hidden>
   <p class="kicker">Tab 1 · Monte Carlo Tree Search</p>
   <h2>MCTS finds good moves by playing many random games and focusing on the promising ones</h2>
   <p class="lead">MCTS needs no knowledge about the game except its rules. It grows a search tree one simulation at a time. Every simulation has the same four steps.</p>
@@ -691,10 +728,10 @@ const fmt = (x, d = 0) => x.toLocaleString('en-US', {minimumFractionDigits: d, m
 const math = el => { if (window.renderMathInElement) renderMathInElement(el, {delimiters: [{left: '\\[', right: '\\]', display: true}, {left: '\\(', right: '\\)', display: false}], throwOnError: false}); };
 
 /* ---------- tabs ---------- */
-const tabs = ['mcts', 'scoring', 'alphazero', 'hybrid', 'arch', 'training', 'evaluation', 'results'];
+const tabs = ['overview', 'mcts', 'scoring', 'alphazero', 'hybrid', 'arch', 'training', 'evaluation', 'results'];
 const drawers = {};
 function show() {
-  const t = tabs.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'mcts';
+  const t = tabs.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
   for (const id of tabs) $(id).hidden = id !== t;
   for (const a of document.querySelectorAll('nav.tabs a')) a.setAttribute('aria-selected', a.dataset.tab === t);
   (drawers[t] || []).forEach(f => f());
@@ -1031,6 +1068,17 @@ function drawC() {
   }
   g += '<g fill="var(--c2)"><circle cx="60" cy="80" r="9"/><circle cx="90" cy="100" r="9"/><circle cx="120" cy="76" r="9"/></g>';
   $('rot').innerHTML = g;
+}
+
+/* ---------- overview ---------- */
+if (D.tour && D.tour['2']) {
+  const KINDS = [['random', ['random'], '--edge'], ['plain MCTS', ['mcts:1000', 'mcts:5000'], '--c1'], ['MCTS + v1', ['mcts:3000:eval=v1:rounds=2', 'mcts:20000:eval=v1:rounds=2'], '--c3'], ['AlphaZero', null, '--c2']];
+  $('ovbars').innerHTML = ['2', '3', '4'].map(n => {
+    const bots = D.tour[n].bots, best = ids => bots.filter(b => ids ? ids.includes(b.id) : /^(\d+|latest)$/.test(b.id)).reduce((a, b) => b.elo > a.elo ? b : a);
+    const rows = KINDS.map(([k, ids, c]) => [k, best(ids).elo, c]), max = Math.max(...rows.map(r => r[1]));
+    return `<div><h4>${n} players</h4><div class="bars">${rows.map(([k, e, c]) => `<div class="r"><span>${k}</span><span class="tr"><span class="br" style="width:${Math.max(4, (e - 600) / (max - 600) * 100)}%;background:var(${c})"></span></span><em>${e}</em></div>`).join('')}</div></div>`;
+  }).join('');
+  $('ovfacts').innerHTML = [[fmt(F.gpu_h, 1), 'GPU hours of training on a free Colab T4'], [fmt(F.games), 'self-play games the network learned from'], ['6.5M', 'parameters in one transformer for 2–4 players'], ['1,446', 'tournament games behind the ratings']].map(([b, t]) => `<div><b>${b}</b><span>${t}</span></div>`).join('');
 }
 
 /* ---------- 5: architecture ---------- */
