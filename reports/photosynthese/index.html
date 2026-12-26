@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Photosynthese bot report</title>
-<meta name="claude:search" content="A research report on a bot for the board game Photosynthese (Photosynthesis), in seven tabs: Monte Carlo Tree Search with an animated, clickable search tree for tic-tac-toe and its pseudocode, the hand-made scoring function, how AlphaZero works with an interactive PUCT example, a comparison of plain MCTS, MCTS with the scoring function and the network-guided search, training facts and curves, the evaluation method, and the results with Elo over training. Charts, diagrams and formulas on a light grey page, like a lab report or technical explainer.">
+<meta name="claude:search" content="A research report on a bot for the board game Photosynthese (Photosynthesis), in eight tabs: Monte Carlo Tree Search with an animated, clickable search tree for tic-tac-toe and its pseudocode, the hand-made scoring function, how AlphaZero works with an interactive PUCT example, a comparison of plain MCTS, MCTS with the scoring function and the network-guided search, the system and network architecture, training facts and curves, the evaluation method, and the results with Elo over training. Charts, diagrams and formulas on a light grey page, like a lab report or technical explainer.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
@@ -135,6 +135,26 @@ pre.code i{font-style:normal;color:var(--muted)}
 pre.code b{font-weight:600;color:var(--accent)}
 pre.code span.off{opacity:.35}
 .up{font:inherit;min-height:40px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);padding:4px 14px;cursor:pointer}
+.gr{display:grid;grid-template-columns:3em minmax(0,1fr);gap:8px;align-items:center;margin:3px 0;font-family:var(--mono);font-size:.8rem}
+.gt{display:flex;gap:3px;height:26px}
+.gt i{font-style:normal;border-radius:5px;color:var(--panel);display:grid;place-items:center;font-size:.75rem;white-space:nowrap;overflow:hidden}
+.tokrow{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 4px;font-size:.93rem}
+.tokrow span{color:var(--muted);font-size:.85rem}
+.segbar{display:flex;gap:2px;height:30px}
+.segbar span{border-radius:4px;color:var(--panel);font-family:var(--mono);font-size:.72rem;display:grid;place-items:center;cursor:help;min-width:4px}
+.segbar span:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.mask{display:grid;grid-template-columns:5.2em repeat(6,minmax(0,1fr));gap:3px;font-family:var(--mono);font-size:.72rem;margin-top:6px}
+.mask div{padding:5px 2px;text-align:center;border-radius:4px}
+.mask .mh,.mask .mr{color:var(--muted);background:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mask .mr{text-align:right;padding-right:6px}
+.mask .mc{background:var(--c4b);color:var(--c4)}
+.mask .mc.x{background:var(--bg);color:var(--edge)}
+.mask .mc.z{background:var(--bg)}
+.mask .x{text-decoration:line-through}
+.polbar .pb{display:flex;gap:2px;height:28px;margin:14px 0 8px}
+.polbar .pb span{border-radius:4px}
+.polbar .pl{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.85rem}
+.polbar .pl>span{display:inline-flex;align-items:center;gap:6px}
 table.cmp td.chg{background:var(--c4b)}
 table.cmp td:first-child{font-weight:600;white-space:nowrap}
 .heat{display:grid;gap:2px;font-family:var(--mono);font-size:.74rem}
@@ -162,9 +182,10 @@ aside.src ul{margin:0;padding-left:1.1em}
     <a href="#scoring" data-tab="scoring"><b>2</b>Scoring function</a>
     <a href="#alphazero" data-tab="alphazero"><b>3</b>AlphaZero</a>
     <a href="#hybrid" data-tab="hybrid"><b>4</b>MCTS + v1 / net</a>
-    <a href="#training" data-tab="training"><b>5</b>Training</a>
-    <a href="#evaluation" data-tab="evaluation"><b>6</b>Evaluation</a>
-    <a href="#results" data-tab="results"><b>7</b>Results</a>
+    <a href="#arch" data-tab="arch"><b>5</b>Architecture</a>
+    <a href="#training" data-tab="training"><b>6</b>Training</a>
+    <a href="#evaluation" data-tab="evaluation"><b>7</b>Evaluation</a>
+    <a href="#results" data-tab="results"><b>8</b>Results</a>
   </nav>
 </header>
 
@@ -331,7 +352,7 @@ aside.src ul{margin:0;padding-left:1.1em}
       <rect x="630" y="200" width="250" height="60" rx="10" fill="var(--panel)" stroke="var(--edge)" stroke-width="2"/><text x="755" y="226" text-anchor="middle" font-weight="600">Score: final points per seat</text><text x="755" y="246" text-anchor="middle" font-size="12">auxiliary head, helps learning</text>
     </g>
     <g stroke="var(--edge)" stroke-width="2" fill="none" marker-end="url(#ar)"><line x1="222" y1="70" x2="286" y2="110"/><line x1="222" y1="150" x2="286" y2="150"/><line x1="222" y1="230" x2="286" y2="190"/><line x1="562" y1="110" x2="626" y2="70"/><line x1="562" y1="150" x2="626" y2="150"/><line x1="562" y1="190" x2="626" y2="230"/></g>
-  </svg><figcaption>Everything is seen from the player to move (seat 0), and the board is rotated so the sun always stands at the same side. One network covers 2, 3 and 4 players: missing seats are masked out, and the win chances are spread over the present players only.</figcaption></figure>
+  </svg><figcaption>Everything is seen from the player to move (seat 0), and the board is rotated so the sun always stands at the same side. One network covers 2, 3 and 4 players: missing seats are masked out, and the win chances are spread over the present players only. Tab 5 shows the architecture in detail.</figcaption></figure>
 
   <h3>The training loss</h3>
   <div class="eq">\[ \mathcal{L} \;=\; -\sum_a \pi(a)\log P(a) \;-\; \sum_{p} z_p \log v_p \;+\; 0.25\sum_p \bigl(\hat s_p - s_p\bigr)^2 \]
@@ -400,14 +421,138 @@ aside.src ul{margin:0;padding-left:1.1em}
   <div class="cards">
     <div class="card"><h4>MCTS + v1: short rollouts</h4><p>A rollout stops after 2 rounds (each player's turns plus one sun move). Then v1 values every player, and each one is compared with the strongest opponent: \(r_p = \sigma(\Delta_p/10)\). The values go into the max-n tree as one value per player.</p></div>
     <div class="card"><h4>AlphaZero: one network call per simulation</h4><p>A new leaf is sent to the network, which returns the policy \(P\) over all 1,485 actions and a win chance for every seat. The search collects many leaves (marking them with a "virtual loss" so that it picks different ones) and evaluates them in one GPU batch.</p></div>
-    <div class="card"><h4>Fewer, better simulations</h4><p>Random rollouts are noisy, so plain MCTS needs many. v1 makes each simulation cheaper and less noisy, but its hand-set weights add a bias. The network is learned, and 200 network simulations beat 20,000 simulations of MCTS + v1 at every player count (tab 7).</p></div>
+    <div class="card"><h4>Fewer, better simulations</h4><p>Random rollouts are noisy, so plain MCTS needs many. v1 makes each simulation cheaper and less noisy, but its hand-set weights add a bias. The network is learned, and 200 network simulations beat 20,000 simulations of MCTS + v1 at every player count (tab 8).</p></div>
     <div class="card"><h4>Only in training</h4><p>Self-play adds Dirichlet noise to the root prior and samples the first 30 moves in proportion to the visits, so that the network sees varied positions. In the tournament the search is deterministic: no noise, always the most visited move.</p></div>
   </div>
 </section>
 
-<!-- ================= 5 TRAINING ================= -->
+<!-- ================= 5 ARCHITECTURE ================= -->
+<section role="tabpanel" id="arch" hidden>
+  <p class="kicker">Tab 5 · Architecture</p>
+  <h2>A C++ engine plays the games, and one transformer on the GPU judges every position</h2>
+  <p class="lead">The work splits in two. The C++ engine knows the rules, runs the search trees of 512 games at once and turns positions into numbers. The PyTorch network on the GPU turns those numbers into move probabilities and win chances. Python sits in between and also trains the network.</p>
+
+  <h3>The system: who does what</h3>
+  <figure class="fig"><svg viewBox="0 0 900 390" style="min-width:680px" role="img" aria-label="System diagram: the C++ engine sends batches of encoded positions to the network on the GPU and gets policies and win chances back; finished games go to the replay buffer, which feeds training; checkpoints go to Google Drive">
+    <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--edge)"/></marker></defs>
+    <g font-family="IBM Plex Sans,sans-serif" fill="var(--ink)">
+      <rect x="16" y="16" width="300" height="250" rx="14" fill="var(--c2b)" stroke="var(--c2)" stroke-width="2"/>
+      <text x="32" y="44" font-weight="600" font-size="15">C++ engine (ps_engine)</text>
+      <text x="32" y="62" font-size="12" fill="var(--muted)">CPU · Python calls it through nanobind</text>
+      <g font-size="13"><rect x="32" y="76" width="268" height="34" rx="7" fill="var(--panel)" stroke="var(--c2)"/><text x="44" y="98">rules: legal moves, sun, shadows, scoring</text>
+      <rect x="32" y="118" width="268" height="34" rx="7" fill="var(--panel)" stroke="var(--c2)"/><text x="44" y="140">2 SelfPlayPools × 256 games, a tree each</text>
+      <rect x="32" y="160" width="268" height="34" rx="7" fill="var(--panel)" stroke="var(--c2)"/><text x="44" y="182">encoder: position → 42 tokens of numbers</text>
+      <rect x="32" y="202" width="268" height="34" rx="7" fill="var(--panel)" stroke="var(--c2)"/><text x="44" y="224">MCTS, v1 and greedy bots for comparison</text></g>
+      <rect x="584" y="16" width="300" height="250" rx="14" fill="var(--c4b)" stroke="var(--c4)" stroke-width="2"/>
+      <text x="600" y="44" font-weight="600" font-size="15">Network PsNet (PyTorch)</text>
+      <text x="600" y="62" font-size="12" fill="var(--muted)">GPU · Tesla T4 · fp16 mixed precision</text>
+      <g font-size="13"><rect x="600" y="76" width="268" height="34" rx="7" fill="var(--panel)" stroke="var(--c4)"/><text x="612" y="98">transformer, 8 layers, 6.5M parameters</text>
+      <rect x="600" y="118" width="268" height="34" rx="7" fill="var(--panel)" stroke="var(--c4)"/><text x="612" y="140">evaluates ~10,400 positions per second</text>
+      <rect x="600" y="160" width="268" height="34" rx="7" fill="var(--panel)" stroke="var(--c4)"/><text x="612" y="182">training: AdamW, batches of 1,024</text>
+      <rect x="600" y="202" width="268" height="34" rx="7" fill="var(--panel)" stroke="var(--c4)"/><text x="612" y="224">torch.compile for speed</text></g>
+      <rect x="330" y="300" width="240" height="74" rx="12" fill="var(--c3b)" stroke="var(--c3)" stroke-width="2"/>
+      <text x="450" y="328" text-anchor="middle" font-weight="600" font-size="14">Replay buffer (Python)</text>
+      <text x="450" y="348" text-anchor="middle" font-size="12">500,000 positions as raw</text>
+      <text x="450" y="364" text-anchor="middle" font-size="12">120-byte engine states</text>
+      <rect x="640" y="300" width="244" height="74" rx="12" fill="var(--panel)" stroke="var(--edge)" stroke-width="2"/>
+      <text x="762" y="328" text-anchor="middle" font-weight="600" font-size="14">Google Drive</text>
+      <text x="762" y="348" text-anchor="middle" font-size="12">checkpoints, log.jsonl, buffer</text>
+      <text x="762" y="364" text-anchor="middle" font-size="12">so Colab can resume</text>
+      <rect x="16" y="300" width="244" height="74" rx="12" fill="var(--panel)" stroke="var(--edge)" stroke-width="2"/>
+      <text x="138" y="328" text-anchor="middle" font-weight="600" font-size="14">Laptop</text>
+      <text x="138" y="348" text-anchor="middle" font-size="12">tournaments, web UI,</text>
+      <text x="138" y="364" text-anchor="middle" font-size="12">downloaded checkpoints</text>
+    </g>
+    <g stroke="var(--edge)" stroke-width="2" fill="none" marker-end="url(#ar2)">
+      <path d="M318 110 H580"/><path d="M582 170 H320"/>
+      <path d="M290 268 C 296 300, 310 322, 326 330"/>
+      <path d="M574 330 C 610 300, 640 270, 660 268"/>
+      <path d="M800 268 V296"/>
+    </g>
+    <g font-family="IBM Plex Mono,monospace" font-size="12" fill="var(--muted)" text-anchor="middle">
+      <text x="450" y="100">encoded leaves, one batch</text>
+      <text x="450" y="160">policy (1,485) + win chances</text>
+      <text x="450" y="186">per leaf</text>
+      <text x="282" y="282" text-anchor="end">finished games:</text><text x="282" y="296" text-anchor="end">state, π, result</text>
+      <text x="606" y="290" text-anchor="end">batches for training</text>
+      <text x="838" y="288" text-anchor="start">save</text>
+    </g>
+  </svg><figcaption>One self-play step: every game of a pool (256 games) walks down its tree until it reaches a new leaf. The engine encodes all those leaves, the network evaluates them in one batch, and the engine continues every tree with the answers. Finished games become training data.</figcaption></figure>
+
+  <h3>CPU and GPU work at the same time</h3>
+  <p>With one pool of games, the GPU would wait while the CPU walks the trees, and the CPU would wait while the GPU computes. So there are two pools of 256 games each: while the GPU evaluates the leaves of pool A, the CPU already prepares pool B.</p>
+  <div class="panel">
+    <div class="gantt" id="gantt"></div>
+    <p class="s" style="margin:8px 0 0">Schematic timeline. Purple: pool A, orange: pool B. Copying to the GPU is synchronous, then the network runs on its own while Python returns to the engine.</p>
+  </div>
+
+  <h3>Input: the position as 42 tokens</h3>
+  <p>A transformer reads a set of tokens. We give it one token per board space, one per player seat and one for the whole game. Each token is a list of numbers between 0 and 1. Everything is seen from the player to move: seat 0 is always that player, and the board is rotated so the sun always shines from the same side.</p>
+  <div class="split">
+    <figure class="fig" style="margin:0"><svg id="hexboard" viewBox="0 0 360 330" role="img" aria-label="The 37 board spaces, each one token, coloured by the number of soil leaves"></svg>
+      <figcaption>37 space tokens, one per hexagon. Colour: soil leaves (dark centre = 4 leaves, edge = 1).</figcaption></figure>
+    <div>
+      <div class="tokrow"><b>37 × space</b><span>33 numbers each</span></div>
+      <div class="segbar" id="seg-cell"></div>
+      <div class="tokrow"><b>4 × seat</b><span>45 numbers each, absent seats masked</span></div>
+      <div class="segbar" id="seg-player"></div>
+      <div class="tokrow"><b>1 × game</b><span>19 numbers</span></div>
+      <div class="segbar" id="seg-global"></div>
+      <p class="s">Hover or tap a segment for its meaning. Widths are proportional to the number of values.</p>
+      <div class="note" id="segnote" style="margin-top:6px">Example: the seat token holds the 25 position features that our scoring functions use as well, so the network starts with the same information as v1.</div>
+    </div>
+  </div>
+  <div class="eq">\[ \underbrace{37}_{\text{spaces}} + \underbrace{4}_{\text{seats}} + \underbrace{1}_{\text{game}} = 42 \text{ tokens} \qquad \text{token}_i = W_{\text{type}}\,x_i + e_i \in \mathbb{R}^{256} \]<span class="c">Each type has its own linear layer \(W_{\text{type}}\) from its feature count to 256 numbers. \(e_i\) is a learned position embedding: one per board space and one per seat, so the network knows which space or seat a token is. The game token needs none.</span></div>
+
+  <h3>Inside: 8 identical transformer layers</h3>
+  <div class="split">
+    <figure class="fig" style="margin:0"><svg viewBox="0 0 360 430" role="img" aria-label="One pre-norm transformer layer: layer norm, multi-head self-attention, residual connection, layer norm, feed-forward network, residual connection">
+      <g font-family="IBM Plex Sans,sans-serif" font-size="13" fill="var(--ink)" text-anchor="middle">
+        <text x="180" y="20" fill="var(--muted)">42 tokens × 256 in</text>
+        <rect x="90" y="46" width="180" height="32" rx="7" fill="var(--panel)" stroke="var(--edge)"/><text x="180" y="67">LayerNorm</text>
+        <rect x="60" y="96" width="240" height="56" rx="9" fill="var(--c4b)" stroke="var(--c4)" stroke-width="2"/><text x="180" y="119" font-weight="600">Self-attention</text><text x="180" y="139" font-size="12">8 heads × 32 numbers</text>
+        <circle cx="180" cy="182" r="13" fill="var(--panel)" stroke="var(--ink)"/><text x="180" y="187" font-size="16">+</text>
+        <rect x="90" y="212" width="180" height="32" rx="7" fill="var(--panel)" stroke="var(--edge)"/><text x="180" y="233">LayerNorm</text>
+        <rect x="60" y="262" width="240" height="56" rx="9" fill="var(--c1b)" stroke="var(--c1)" stroke-width="2"/><text x="180" y="285" font-weight="600">Feed-forward</text><text x="180" y="305" font-size="12">256 → 1,024 → 256, GELU</text>
+        <circle cx="180" cy="348" r="13" fill="var(--panel)" stroke="var(--ink)"/><text x="180" y="353" font-size="16">+</text>
+        <text x="180" y="392" fill="var(--muted)">42 tokens × 256 out</text>
+        <text x="180" y="418" font-weight="600" fill="var(--c4)">repeated 8 times</text>
+      </g>
+      <g stroke="var(--edge)" stroke-width="2" fill="none" marker-end="url(#ar2)">
+        <line x1="180" y1="26" x2="180" y2="44"/><line x1="180" y1="78" x2="180" y2="94"/><line x1="180" y1="152" x2="180" y2="167"/>
+        <line x1="180" y1="195" x2="180" y2="210"/><line x1="180" y1="244" x2="180" y2="260"/><line x1="180" y1="318" x2="180" y2="333"/><line x1="180" y1="361" x2="180" y2="378"/>
+        <path d="M180 34 H330 V182 H196" stroke-dasharray="4 3"/><path d="M180 200 H330 V348 H196" stroke-dasharray="4 3"/>
+      </g>
+      <text x="336" y="110" font-family="IBM Plex Mono,monospace" font-size="11" fill="var(--muted)" transform="rotate(90 336 110)">skip</text>
+    </svg></figure>
+    <div>
+      <p style="margin-top:0">In self-attention, every token looks at every other token and takes in what is relevant to it. A space can take in its neighbours that cast shadows on it, the owner's light, or the sun position in the game token. Each head computes</p>
+      <div class="eq">\[ \mathrm{Attention}(Q,K,V) = \mathrm{softmax}\!\Bigl(\frac{QK^{\top}}{\sqrt{32}}\Bigr)V \]<span class="c">\(Q, K, V\): the tokens multiplied by three learned matrices. Row \(i\) of the softmax says how much token \(i\) listens to each other token.</span></div>
+      <p>The dashed paths are skip connections: each block adds its result to its input instead of replacing it, which keeps training of deep networks stable. Layer norm before each block (pre-norm) does the same.</p>
+      <p><b>Who can listen to whom.</b> Missing players are masked out: no token may attend to an empty seat.</p>
+      <div class="seg" id="maskseg"><button data-n="2" aria-pressed="false">2 players</button><button data-n="3" aria-pressed="false">3 players</button><button data-n="4" aria-pressed="true">4 players</button></div>
+      <div class="mask" id="mask"></div>
+    </div>
+  </div>
+
+  <h3>Output: three heads read the final tokens</h3>
+  <div class="cards">
+    <div class="card"><h4>Policy: 1,485 numbers</h4><p>One logit for every action the engine can name. Each part is read from the token it belongs to, then one softmax over the legal moves gives \(P\).</p></div>
+    <div class="card"><h4>Value: win chance per seat</h4><p>A small network (256 → 256 → 1) on each seat token gives a logit \(\ell_p\). A softmax over the present seats turns them into win chances that sum to 1.</p></div>
+    <div class="card"><h4>Score: final points per seat</h4><p>The same shape of network predicts each player's final score / 100. It is only trained, never used in the search: it gives the network a richer signal than win or loss.</p></div>
+  </div>
+  <div class="polbar" id="polbar"></div>
+  <p class="s">The 1,485 policy outputs, to scale. Plant is the largest part: one logit for every pair of source tree and target space.</p>
+  <div class="eq">\[ \text{plant}(s\to t) = \frac{u_s \cdot w_t}{\sqrt{64}} \qquad v_p = \frac{e^{\ell_p}}{\sum_{q\ \text{present}} e^{\ell_q}} \]<span class="c">\(u_s\) and \(w_t\): projections of the final tokens of source space \(s\) and target space \(t\) to 64 numbers. So the network does not need 1,369 separate outputs for planting: it scores every pair with one dot product.</span></div>
+
+  <h3>Where the 6.5 million parameters are</h3>
+  <div class="bars" id="pbudget"></div>
+  <p class="s">Counted from the model code (<code>alphazero/model.py</code>) with the settings of run az1. Almost everything sits in the 8 transformer layers; each has 263k parameters for attention and 526k for the feed-forward part.</p>
+</section>
+
+<!-- ================= 6 TRAINING ================= -->
 <section role="tabpanel" id="training" hidden>
-  <p class="kicker">Tab 5 · Training facts</p>
+  <p class="kicker">Tab 6 · Training facts</p>
   <h2>33 GPU hours on a free Colab T4 took the network from teacher level to far above it</h2>
   <p class="lead">Run az1 trained in 10 Google Colab sessions on an NVIDIA Tesla T4. The numbers below are summed from the training log up to iteration 237.</p>
   <div class="facts" id="facts"></div>
@@ -437,9 +582,9 @@ aside.src ul{margin:0;padding-left:1.1em}
     </tbody></table></div>
 </section>
 
-<!-- ================= 6 EVALUATION ================= -->
+<!-- ================= 7 EVALUATION ================= -->
 <section role="tabpanel" id="evaluation" hidden>
-  <p class="kicker">Tab 6 · How we evaluate</p>
+  <p class="kicker">Tab 7 · How we evaluate</p>
   <h2>Every bot plays mixed tables from random openings, and Elo turns all results into one scale</h2>
   <p class="lead">Snapshots of the network (iterations 20, 60, 100, 140, 180, 220 and 237) played a tournament against the classic bots, separately for 2, 3 and 4 players. Every rating has a 95% interval.</p>
 
@@ -491,9 +636,9 @@ aside.src ul{margin:0;padding-left:1.1em}
   <div class="note warn">The ratings of different player counts are separate scales: each is anchored at <code>mcts:1000</code> = 1500 for its own player count. An Elo of 1950 at 4 players is not comparable with 1950 at 2 players.</div>
 </section>
 
-<!-- ================= 7 RESULTS ================= -->
+<!-- ================= 8 RESULTS ================= -->
 <section role="tabpanel" id="results" hidden>
-  <p class="kicker">Tab 7 · Results</p>
+  <p class="kicker">Tab 8 · Results</p>
   <h2>The network beats every classic bot at 2, 3 and 4 players. At 3 and 4 players it has stopped improving since iteration 100</h2>
   <p class="lead">At 2 players the best network is 588 Elo above the strongest classic bot, and still getting better. At 3 and 4 players the lead is 505 and 390 Elo, but the snapshots from iteration 100 on are all within each other's intervals.</p>
   <div class="facts" id="rfacts"></div>
@@ -546,7 +691,7 @@ const fmt = (x, d = 0) => x.toLocaleString('en-US', {minimumFractionDigits: d, m
 const math = el => { if (window.renderMathInElement) renderMathInElement(el, {delimiters: [{left: '\\[', right: '\\]', display: true}, {left: '\\(', right: '\\)', display: false}], throwOnError: false}); };
 
 /* ---------- tabs ---------- */
-const tabs = ['mcts', 'scoring', 'alphazero', 'hybrid', 'training', 'evaluation', 'results'];
+const tabs = ['mcts', 'scoring', 'alphazero', 'hybrid', 'arch', 'training', 'evaluation', 'results'];
 const drawers = {};
 function show() {
   const t = tabs.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'mcts';
@@ -886,6 +1031,64 @@ function drawC() {
   }
   g += '<g fill="var(--c2)"><circle cx="60" cy="80" r="9"/><circle cx="90" cy="100" r="9"/><circle cx="120" cy="76" r="9"/></g>';
   $('rot').innerHTML = g;
+}
+
+/* ---------- 5: architecture ---------- */
+{
+  /* hex board of 37 spaces */
+  const sz = 26, cx = 180, cy = 158, cells = [];
+  for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) { const ring = Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)); if (ring <= 3) cells.push({q, r, ring}); }
+  const hex = (x, y) => Array.from({length: 6}, (_, i) => { const a = Math.PI / 180 * (60 * i - 30); return `${(x + sz * 0.95 * Math.cos(a)).toFixed(1)},${(y + sz * 0.95 * Math.sin(a)).toFixed(1)}`; }).join(' ');
+  const shade = ['--c2', '--c2', '--c2b', '--bg'];
+  let g = '';
+  cells.forEach((c, i) => {
+    const x = cx + sz * Math.sqrt(3) * (c.q + c.r / 2), y = cy + sz * 1.5 * c.r, pick = false;
+    g += `<polygon points="${hex(x, y)}" fill="var(${shade[c.ring]})" opacity="${c.ring === 0 ? 1 : c.ring === 1 ? 0.6 : 1}" stroke="var(${pick ? '--c4' : '--line'})" stroke-width="${pick ? 3 : 1}"/>`;
+  });
+  g += `<text x="${cx}" y="318" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="12" fill="var(--muted)">37 spaces = 37 tokens</text>`;
+  $('hexboard').innerHTML = g;
+
+  /* feature segments per token type */
+  const SEGS = {
+    cell: [[1, 'empty', '--edge'], [16, 'piece: seat 0–3 × seed, small, medium, large (one-hot)', '--c2'], [4, 'soil leaves 1–4 (one-hot)', '--c3'], [1, 'used this turn', '--edge'], [6, 'shadow height at each of the 6 sun positions, starting with the current one', '--c4'], [3, 'coordinates on the board', '--c1'], [1, 'tree size', '--c2'], [1, 'own piece', '--c5']],
+    player: [[1, 'seat present', '--edge'], [3, 'light, end points of the light, points from tokens', '--c3'], [4, 'available pieces per size', '--c2'], [4, 'pieces on the player board per size', '--c2'], [4, 'next buying price per size', '--c3'], [3, 'turn done this round, first player, position in the turn order', '--edge'], [25, 'the 25 position features of the scoring functions (income, harvestable trees, …)', '--c4'], [1, 'current final score', '--c1']],
+    global: [[2, 'phase: setup or game', '--edge'], [3, 'round, rounds left, number of rounds', '--c1'], [3, 'player count 2, 3 or 4 (one-hot)', '--c4'], [1, 'advanced shadow rule', '--edge'], [1, 'turns done this round', '--edge'], [8, 'scoring tokens: how many left and the top value, per leaf pile', '--c3'], [1, 'position of the sun in its revolution', '--c5']]
+  };
+  for (const [k, segs] of Object.entries(SEGS)) {
+    const tot = segs.reduce((s, x) => s + x[0], 0);
+    $('seg-' + k).innerHTML = segs.map(([n, t, c]) => `<span tabindex="0" title="${n} × ${t}" data-t="${n} value${n > 1 ? 's' : ''}: ${t}" style="flex:${n} 0 0;background:var(${c})">${n >= 3 && n / tot > 0.08 ? n : ''}</span>`).join('');
+  }
+  const segnote = e => { const s = e.target.closest('.segbar span'); if (s) $('segnote').textContent = s.dataset.t[0].toUpperCase() + s.dataset.t.slice(1) + '.'; };
+  for (const ev of ['mouseover', 'focusin', 'click']) document.querySelectorAll('.segbar').forEach(b => b.addEventListener(ev, segnote));
+
+  /* attention mask */
+  const drawMask = n => {
+    const names = ['spaces', 'seat 0', 'seat 1', 'seat 2', 'seat 3', 'game'];
+    const off = i => i >= 1 && i <= 4 && i - 1 >= n;
+    let h = '<div></div>' + names.map((t, j) => `<div class="mh${off(j) ? ' x' : ''}">${t.replace('37 spaces', 'spaces')}</div>`).join('');
+    names.forEach((t, i) => { h += `<div class="mr${off(i) ? ' x' : ''}">${t}</div>` + names.map((_, j) => `<div class="mc${off(j) ? ' x' : off(i) ? ' z' : ''}">${off(j) ? '–' : off(i) ? '' : '✓'}</div>`).join(''); });
+    $('mask').innerHTML = h;
+  };
+  $('maskseg').onclick = e => { const b = e.target.closest('button'); if (!b) return; for (const x of $('maskseg').children) x.setAttribute('aria-pressed', x === b); drawMask(+b.dataset.n); };
+  drawMask(4);
+
+  /* policy layout */
+  const POL = [[1, 'end turn', 'game token', '--edge'], [4, 'buy', 'seat 0', '--c3'], [37, 'setup', 'space', '--c1'], [37, 'grow', 'space', '--c2'], [37, 'harvest', 'space', '--c5'], [1369, 'plant 37 × 37', 'space pairs', '--c4']];
+  $('polbar').innerHTML = '<div class="pb">' + POL.map(([n, t, , c]) => `<span style="flex:${Math.max(n, 12)} 0 0;background:var(${c})" title="${n} × ${t}"></span>`).join('') + '</div><div class="pl">' + POL.map(([n, t, from, c]) => `<span><i class="sw" style="background:var(${c});height:10px"></i>${t} <b>${fmt(n)}</b> <span class="s">from ${from}</span></span>`).join('') + '</div>';
+
+  /* parameter budget */
+  const PB = [['8 transformer layers', 6318080, '--c4'], ['value head', 66049, '--c3'], ['score head', 66049, '--c3'], ['plant projections', 32896, '--c2'], ['input layers', 25600, '--c1'], ['position embeddings', 10496, '--c1'], ['other heads and final norm', 2568, '--edge']];
+  const tot = PB.reduce((s, x) => s + x[1], 0);
+  $('pbudget').innerHTML = PB.map(([n, v, c]) => `<div class="r"><span>${n}</span><span class="tr"><span class="br" style="width:${Math.max(0.4, v / tot * 100)}%;background:var(${c})"></span></span><em>${v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : (v / 1e3).toFixed(1) + 'k'}</em></div>`).join('')
+    + `<div class="r"><span><b>total</b></span><span></span><em><b>${(tot / 1e6).toFixed(2)}M</b></em></div>`;
+
+  /* pipelining timeline */
+  const row = (label, items) => `<div class="gr"><span>${label}</span><div class="gt">${items.map(([w, c, t]) => `<i style="flex:${w} 0 0;background:${c ? `var(${c})` : 'transparent'}">${t || ''}</i>`).join('')}</div></div>`;
+  const A = '--c4', B = '--c3';
+  $('gantt').innerHTML = '<p class="s" style="margin:0 0 4px">One pool</p>'
+    + row('CPU', [[3, A, 'walk trees'], [3, null], [3, A, 'walk trees'], [3, null]]) + row('GPU', [[3, null], [3, A, 'network'], [3, null], [3, A, 'network']])
+    + '<p class="s" style="margin:10px 0 4px">Two pools (used)</p>'
+    + row('CPU', [[3, A, 'A'], [3, B, 'B'], [3, A, 'A'], [3, B, 'B']]) + row('GPU', [[3, null], [3, A, 'A'], [3, B, 'B'], [3, A, 'A']]);
 }
 
 /* ---------- 6: results ---------- */
