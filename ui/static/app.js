@@ -84,6 +84,11 @@ function el(tag, attrs = {}, text) {
   return node;
 }
 
+// Name of player p: the name given in the new-game dialog, else the colour.
+function playerName(p) {
+  return state.settings.names?.[p] || DE.playerNames[p];
+}
+
 function playerColor(p) {
   return `var(--p${p})`;
 }
@@ -123,9 +128,9 @@ function renderStatus() {
   const total = state.rules.num_rounds;
   const add = (text, cls) => s.appendChild(el("span", cls ? { class: cls } : {}, text));
   if (state.phase === "game_over") {
-    const names = state.winners.map((p) => DE.playerNames[p]).join(", ");
+    const names = state.winners.map((p) => playerName(p)).join(", ");
     add(DE.winner(names), "over");
-    state.players.forEach((p, i) => add(DE.scoreLine(DE.playerNames[i], p.final_score)));
+    state.players.forEach((p, i) => add(DE.scoreLine(playerName(i), p.final_score)));
     return;
   }
   if (state.phase === "setup") {
@@ -134,10 +139,10 @@ function renderStatus() {
     add(DE.round(state.round + 1, total));
     add(DE.revolution(Math.floor(state.round / 6) + 1, total / 6));
     add(DE.sun(state.sun));
-    add(DE.firstPlayer(DE.playerNames[state.first_player]));
+    add(DE.firstPlayer(playerName(state.first_player)));
   }
   const p = state.current_player;
-  add(DE.onTurn(DE.playerNames[p], DE.seatNames[state.current_seat]), "turn");
+  add(DE.onTurn(playerName(p), DE.seatNames[state.current_seat]), "turn");
 }
 
 function renderBoard() {
@@ -327,8 +332,9 @@ function renderPlayers() {
   state.players.forEach((p, i) => {
     const div = el("div", { class: "player" + (i === state.current_player ? " current" : "") });
     div.style.setProperty("--pc", playerColor(i));
-    const h = el("h3", {}, DE.playerNames[i]);
-    h.appendChild(el("span", { class: "meta" }, DE.seatNames[p.seat]));
+    const h = el("h3", {}, playerName(i));
+    const color = state.settings.names?.[i] ? `${DE.playerNames[i]} · ` : "";
+    h.appendChild(el("span", { class: "meta" }, color + DE.seatNames[p.seat]));
     div.appendChild(h);
 
     div.appendChild(el("div", {}, `${DE.light}: ${p.light} / ${state.rules.light_cap}`));
@@ -406,7 +412,7 @@ function renderLog() {
       case "grow": sizes[entry.args[0]] = (sizes[entry.args[0]] ?? 0) + 1; break;
       case "harvest": delete sizes[entry.args[0]]; break;
     }
-    const li = el("li", {}, `${DE.playerNames[entry.player]}: ${text}`);
+    const li = el("li", {}, `${playerName(entry.player)}: ${text}`);
     li.style.color = entry.kind === "end" ? "var(--muted)" : "";
     list.appendChild(li);
   }
@@ -421,7 +427,7 @@ function renderAnalysis() {
     box.appendChild(el("div", { class: "hint" }, DE.botAnalysisEmpty));
     return;
   }
-  const name = DE.playerNames[turn.player];
+  const name = playerName(turn.player);
   const labels = cellLabels(state.cells);
   // One block per decision of the bot's last turn; `size` is the piece size
   // before that decision (sent by the server).
@@ -455,7 +461,7 @@ function renderChances() {
   }
   wc.values.forEach((value, p) => {
     const row = el("div", { class: "chance-row" });
-    row.appendChild(el("span", { class: "chance-name" }, DE.playerNames[p]));
+    row.appendChild(el("span", { class: "chance-name" }, playerName(p)));
     const bar = el("div", { class: "chance-bar" });
     const fill = el("div");
     fill.style.width = `${Math.round(100 * value)}%`;
@@ -466,7 +472,7 @@ function renderChances() {
     box.appendChild(row);
   });
   box.appendChild(el("div", { class: "hint" },
-    DE.chancesSource(wc.source, DE.playerNames[wc.player], wc.round + 1, wc.iterations)));
+    DE.chancesSource(wc.source, playerName(wc.player), wc.round + 1, wc.iterations)));
   const since = state.log.length - wc.move - (wc.source === "bot" ? 1 : 0);
   if (since > 0) box.appendChild(el("div", { class: "hint" }, DE.chancesStale(since)));
   if (wc.top.length) {
@@ -514,22 +520,25 @@ function openNewGameDialog() {
   $("chk-restriction").checked = state.settings.shadow_restriction;
   $("inp-iterations").value = String(state.settings.mcts_iterations);
   $("inp-az-sims").value = String(state.settings.az_simulations);
-  renderSeatInputs(state.settings.seats);
+  renderSeatInputs(state.settings.seats, state.settings.names);
   dlg.showModal();
 }
 
-function renderSeatInputs(current) {
+function renderSeatInputs(current, names) {
   const n = Number($("sel-players").value);
   const box = $("seats");
   box.replaceChildren();
   for (let i = 0; i < n; i++) {
     const label = el("label", {}, DE.playerNames[i]);
+    const name = el("input", { id: `name-${i}`, type: "text", maxlength: "20", placeholder: DE.namePlaceholder, "aria-label": DE.nameLabel(DE.playerNames[i]) });
+    name.value = names?.[i] ?? "";
     const sel = el("select", { id: `seat-${i}` });
     for (const [value, name] of Object.entries(DE.seatNames)) {
       const opt = el("option", { value }, name);
       if ((current?.[i] ?? (i === 0 ? "human" : "mcts")) === value) opt.selected = true;
       sel.appendChild(opt);
     }
+    label.appendChild(name);
     label.appendChild(sel);
     box.appendChild(label);
   }
@@ -538,7 +547,8 @@ function renderSeatInputs(current) {
 function startNewGame() {
   const n = Number($("sel-players").value);
   const seats = [];
-  for (let i = 0; i < n; i++) seats.push($(`seat-${i}`).value);
+  const names = [];
+  for (let i = 0; i < n; i++) { seats.push($(`seat-${i}`).value); names.push($(`name-${i}`).value.trim()); }
   update("/api/new", {
     num_players: n,
     revolutions: Number($("sel-revolutions").value),
@@ -546,6 +556,7 @@ function startNewGame() {
     mcts_iterations: Number($("inp-iterations").value),
     az_simulations: Number($("inp-az-sims").value),
     seats,
+    names: names.some((x) => x) ? names : [],
   });
 }
 
@@ -609,7 +620,11 @@ function initEvents() {
     await update("/api/analyse", {});
     b.textContent = DE.analyse;
   };
-  $("sel-players").onchange = () => renderSeatInputs(null);
+  $("sel-players").onchange = () => {
+    const n = Number($("sel-players").value), keep = [];
+    for (let i = 0; i < n; i++) keep.push($(`name-${i}`)?.value ?? "");
+    renderSeatInputs(null, keep);
+  };
   $("dlg-new").addEventListener("close", () => {
     if ($("dlg-new").returnValue === "ok") startNewGame();
   });

@@ -57,17 +57,67 @@ On a machine with an NVIDIA GPU: `.venv/bin/pip install -r requirements-train.tx
 
 ## 2. Play against the bot
 
-```bash
-.venv/bin/python -m ui.server
-```
+The game runs in your browser. You can sit at the table yourself, invite
+friends at the same computer, and fill the other seats with bots.
 
-Then open http://localhost:8000 in the browser.
+### Steps
 
-- Choose 2 to 4 players and who sits in each seat: you, random, MCTS, or
-  AlphaZero.
-- AlphaZero needs a trained network (section 4) and PyTorch.
-- The analysis panel shows which moves the bot considered on its last turn.
-- You can undo moves, show the shadows, and save or load games as JSON.
+1. Install once (section 1). For an AlphaZero opponent, also install PyTorch
+   and download the trained network (section 4).
+2. Start the server in the repository folder:
+
+   ```bash
+   .venv/bin/python -m ui.server
+   ```
+
+3. Open http://localhost:8000 in the browser.
+4. Click **Neues Spiel**. The dialog has these fields:
+
+   | Field | What to enter |
+   |---|---|
+   | Spieler | number of players, 2 to 4 |
+   | one row per seat (Blau, Orange, Gelb, Grün) | a **name** (optional; left empty, the colour is used) and **who plays**: Mensch (a person), Zufallsbot, MCTS-Bot or AlphaZero |
+   | Sonnenumläufe | 3 for a normal game, 4 for a longer one |
+   | MCTS-Simulationen pro Aktion | strength of the MCTS bots: 1,000 is easy, 5,000 (default) is solid, more is stronger but slower |
+   | AlphaZero-Simulationen pro Aktion | 200 (default) is the setting used in the report |
+   | Kein Pflanzen/Wachsen im Schatten | the advanced shadow rule; leave it off for the normal game |
+
+5. Click **Starten**. The seats play in order Blau, Orange, Gelb, Grün.
+6. On your turn:
+   - **Setup:** click a free edge space to place a small tree.
+   - **During the game:** click one of your trees, then choose grow or harvest,
+     or click a target space to plant a seed. Buy pieces with the buttons in
+     your player panel. **Zug beenden** ends your turn.
+   - Bots move on their own while **Bots automatisch** is ticked; **Bot-Tempo**
+     sets the pause between their moves.
+7. When the game is over, the winner and the final scores appear above the board.
+
+### Example: you against two bots
+
+Three players: you as "Felix", a strong MCTS bot called "Anna" and a random
+bot called "Zufall".
+
+1. Run `.venv/bin/python -m ui.server` and open http://localhost:8000.
+2. Neues Spiel → Spieler: **3**.
+3. Fill in the seats:
+   - Blau: name **Felix**, **Mensch**
+   - Orange: name **Anna**, **MCTS-Bot**
+   - Gelb: name **Zufall**, **Zufallsbot**
+4. MCTS-Simulationen pro Aktion: **10000** (Anna then thinks about a quarter of a second per action).
+5. Starten. The status line says "Am Zug: Felix (Mensch)", and the player
+   panels show "Felix", "Anna" and "Zufall".
+
+For the strongest opponent, choose **AlphaZero** instead of MCTS-Bot. It needs
+`runs/*/checkpoints/latest.pt` (section 4).
+
+### Also in the UI
+
+- **Rückgängig** takes back moves up to your last action.
+- **Speichern / Laden** saves the game as a JSON file, names and seats included,
+  and loads it again.
+- **Gewinnchance berechnen** shows MCTS's estimate of each player's chance to win.
+- The bot analysis panel shows which moves the bot considered on its last turn.
+- **Schatten anzeigen** shows where the shadows fall.
 
 All UI text is in `ui/static/de.js`.
 

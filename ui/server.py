@@ -26,6 +26,7 @@ class NewGameRequest(BaseModel):
     mcts_iterations: int = 5000
     az_checkpoint: str = "latest"
     az_simulations: int = 200
+    names: list[str] = []
 
 
 class ActionRequest(BaseModel):

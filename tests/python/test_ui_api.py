@@ -148,3 +148,18 @@ def test_az_seat(client, tmp_path):
         s = client.post("/api/bot_step").json()
     turn = s["last_bot_turn"]
     assert turn and all(d["top"] for d in turn["decisions"])
+
+
+def test_player_names(client):
+    s = new_game(client, ["human", "mcts", "random"], names=[" Felix ", "", "Zufall"], mcts_iterations=10)
+    assert s["settings"]["names"] == ["Felix", "", "Zufall"]
+    saved = client.get("/api/save").json()
+    assert saved["settings"]["names"] == ["Felix", "", "Zufall"]
+    assert client.post("/api/load", json=saved).json()["settings"]["names"] == ["Felix", "", "Zufall"]
+    # old saves without names still load
+    del saved["settings"]["names"]
+    assert client.post("/api/load", json=saved).json()["settings"]["names"] == []
+    assert new_game(client, ["human", "mcts"])["settings"]["names"] == []
+    for bad in (["only one"], ["a" * 21, "b"]):
+        res = client.post("/api/new", json={"num_players": 2, "seats": ["human", "mcts"], "names": bad})
+        assert res.status_code == 400

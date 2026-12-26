@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Photosynthese bot report</title>
-<meta name="claude:search" content="A research report on a bot for the board game Photosynthese (Photosynthesis), in six tabs: Monte Carlo Tree Search with an interactive tic-tac-toe example, the hand-made scoring function, how AlphaZero works with an interactive PUCT example, training facts and curves, the evaluation method, and the results with Elo over training. Charts, diagrams and formulas on a light grey page, like a lab report or technical explainer.">
+<meta name="claude:search" content="A research report on a bot for the board game Photosynthese (Photosynthesis), in seven tabs: Monte Carlo Tree Search with an animated, clickable search tree for tic-tac-toe and its pseudocode, the hand-made scoring function, how AlphaZero works with an interactive PUCT example, a comparison of plain MCTS, MCTS with the scoring function and the network-guided search, training facts and curves, the evaluation method, and the results with Elo over training. Charts, diagrams and formulas on a light grey page, like a lab report or technical explainer.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
@@ -98,22 +98,44 @@ th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);verti
 th{font-weight:600;color:var(--muted);font-size:.85rem}
 td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
 .scroll{overflow-x:auto}
-/* tic-tac-toe */
-.ttt{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;max-width:330px;aspect-ratio:1;margin:0 auto}
-.ttt div{border-radius:8px;background:var(--bg);display:grid;place-items:center;position:relative;border:1px solid var(--line);text-align:center;line-height:1.15}
-.ttt .X,.ttt .O{font-family:var(--display);font-size:clamp(2rem,7vw,3rem);font-weight:600}
+/* tic-tac-toe MCTS tree */
+.ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 12px}
+.ctl .btns{margin:0}
+.ctl label{display:flex;align-items:center;gap:8px;font-size:.9rem;color:var(--muted)}
+.ctl input[type=range]{width:130px}
+.tview{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:860px){.tview{grid-template-columns:1fr}}
+.tree{display:block;width:100%;height:440px;touch-action:manipulation}
+.tree .nd{cursor:pointer}
+.tree text{font-family:var(--mono);font-size:11px;fill:var(--muted);pointer-events:none}
+.phase{display:flex;gap:10px;align-items:flex-start;margin:10px 0 0;font-size:.93rem;min-height:3.2em}
+.phase b{flex:none;font-family:var(--mono);font-size:.78rem;border-radius:999px;padding:2px 10px;background:var(--bg);color:var(--muted)}
+.phase b.on{background:var(--c4);color:var(--panel)}
+.ttt{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;width:min(100%,190px);aspect-ratio:1;margin:6px 0 10px}
+.ttt div{border-radius:7px;background:var(--bg);display:grid;place-items:center;border:1px solid var(--line);font-family:var(--display);font-size:2rem;font-weight:600;line-height:1}
 .ttt .X{color:var(--c1)}.ttt .O{color:var(--c3)}
-.ttt .e{font-family:var(--mono);font-size:.78rem;color:var(--ink)}
-.ttt .e b{display:block;font-size:1.05rem}
-.ttt .e.best{outline:3px solid var(--good);outline-offset:-3px}
-.ttt .e.last{box-shadow:inset 0 0 0 2px var(--c4)}
+.ttt .mv{box-shadow:inset 0 0 0 3px var(--c4)}
+.ttt .win{background:var(--goodbg)}
+.ttt .nb{font-family:var(--mono);font-size:.7rem;font-weight:400;color:var(--edge)}
+.nstat{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:.92rem;margin:0 0 10px}
+.nstat dt{color:var(--muted)}.nstat dd{margin:0;font-family:var(--mono)}
+.kids{width:100%;font-size:.88rem}
+.kids td,.kids th{padding:4px 6px}
+.kids button{font:inherit;font-family:var(--mono);background:none;border:1px solid var(--line);border-radius:6px;color:var(--accent);cursor:pointer;min-height:32px;padding:2px 8px}
+.kids .bar{height:8px;border-radius:3px;background:var(--c2);display:block}
 .mini{display:inline-grid;grid-template-columns:repeat(3,14px);gap:2px;vertical-align:middle}
 .mini i{width:14px;height:14px;font-style:normal;font-size:11px;line-height:14px;text-align:center;font-family:var(--mono);background:var(--bg);border-radius:2px}
-.mini i.X{color:var(--c1);font-weight:600}.mini i.O{color:var(--c3);font-weight:600}.mini i.n{background:var(--c4b);color:var(--c4);font-weight:600}
-.path{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:10px 0}
-.path>div{display:grid;justify-items:center;gap:4px;font-size:.78rem;color:var(--muted);text-align:center}
-.path .arr{color:var(--edge)}
-.log{font-size:.9rem;margin:6px 0 0}
+.mini i.X{color:var(--c1);font-weight:600}.mini i.O{color:var(--c3);font-weight:600}.mini i.r{background:var(--c3b)}
+pre.code{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 0;margin:14px 0;font-family:var(--mono);font-size:.84rem;line-height:1.55}
+pre.code{overflow-x:auto}
+pre.code span{display:block;width:max-content;min-width:100%;padding:0 16px;border-left:4px solid transparent}
+pre.code span.on{background:var(--c4b);border-left-color:var(--c4)}
+pre.code i{font-style:normal;color:var(--muted)}
+pre.code b{font-weight:600;color:var(--accent)}
+pre.code span.off{opacity:.35}
+.up{font:inherit;min-height:40px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);padding:4px 14px;cursor:pointer}
+table.cmp td.chg{background:var(--c4b)}
+table.cmp td:first-child{font-weight:600;white-space:nowrap}
 .heat{display:grid;gap:2px;font-family:var(--mono);font-size:.74rem}
 .heat div{padding:4px 2px;text-align:center;border-radius:3px;white-space:nowrap}
 .heat .h{color:var(--muted);background:none;font-size:.72rem}
@@ -133,14 +155,15 @@ aside.src ul{margin:0;padding-left:1.1em}
 <header class="top">
   <h1>Photosynthese bot report</h1>
   <p>How our bot for the board game Photosynthese learned to beat hand-written search. From plain Monte Carlo Tree Search and a scoring function we wrote ourselves to AlphaZero self-play training. One network plays 2, 3 and 4 players.</p>
-  <p class="meta">Training run az1 up to iteration 237 · snapshot tournament of 1,446 games · repo felixschlechte2/ps_bot</p>
+  <p class="meta">Training run az1 up to iteration 237 · snapshot tournament of 1,446 games · code: <a href="https://github.com/felixschlechte2/ps_bot">github.com/felixschlechte2/ps_bot</a></p>
   <nav class="tabs" aria-label="Sections">
     <a href="#mcts" data-tab="mcts"><b>1</b>MCTS</a>
     <a href="#scoring" data-tab="scoring"><b>2</b>Scoring function</a>
     <a href="#alphazero" data-tab="alphazero"><b>3</b>AlphaZero</a>
-    <a href="#training" data-tab="training"><b>4</b>Training</a>
-    <a href="#evaluation" data-tab="evaluation"><b>5</b>Evaluation</a>
-    <a href="#results" data-tab="results"><b>6</b>Results</a>
+    <a href="#hybrid" data-tab="hybrid"><b>4</b>MCTS + v1 / net</a>
+    <a href="#training" data-tab="training"><b>5</b>Training</a>
+    <a href="#evaluation" data-tab="evaluation"><b>6</b>Evaluation</a>
+    <a href="#results" data-tab="results"><b>7</b>Results</a>
   </nav>
 </header>
 
@@ -166,23 +189,27 @@ aside.src ul{margin:0;padding-left:1.1em}
   <div class="eq">\[ \mathrm{UCT}(a) \;=\; \underbrace{\frac{W(a)}{n(a)}}_{Q(a)\text{: exploitation}} \;+\; c\,\underbrace{\sqrt{\frac{\ln N}{n(a)}}}_{\text{exploration}} \qquad c = 1 \]<span class="c">Results \(r\) lie in \([0,1]\): win 1, loss 0, a shared win counts \(1/k\) for \(k\) winners. Unvisited children are tried first. The exploration term shrinks as a move gets visits, so after enough simulations the most visited move is the one with the best result. That move is played.</span></div>
 
   <h3>Try it: MCTS on tic-tac-toe</h3>
-  <p>X is to move. O has two in the middle column and threatens to win at the bottom. Only one move saves the draw. Run simulations and watch the visits concentrate on it. Each empty square shows its visit count \(n\) and mean result \(Q\) for X.</p>
-  <div class="split">
-    <div class="panel">
-      <div class="btns">
-        <button class="pri" id="m1">1 simulation</button><button id="m10">+10</button><button id="m100">+100</button><button id="m0">Reset</button>
-      </div>
-      <div class="ttt" id="board" aria-live="polite"></div>
-      <p class="s" id="msum" style="text-align:center;margin:10px 0 0"></p>
+  <p>X is to move. O has two in the middle column and threatens to win at the bottom, so only square 8 saves the draw. The tree on the left is exactly what MCTS has built so far: every dot is a position, the line from its parent is the move that led there. Big dots have many visits. Press <b>Step</b> to watch one simulation in slow motion, or <b>Run</b> to watch many. Click any dot to see its position and scores.</p>
+  <div class="panel">
+    <div class="ctl">
+      <div class="btns"><button class="pri" id="mstep">Step</button><button id="mrun">Run</button><button id="m100">+100 at once</button><button id="m0">Reset</button></div>
+      <label for="mspeed">Speed <input type="range" id="mspeed" min="0" max="100" value="35"></label>
     </div>
-    <div class="panel">
-      <b>Last simulation</b>
-      <div class="path" id="mpath"></div>
-      <p class="log" id="mlog"></p>
-      <div class="eq" id="muct" style="margin-bottom:0"></div>
+    <div class="tview">
+      <div>
+        <svg id="mtree" class="tree" role="img" aria-label="The MCTS search tree. Each dot is a position; dot size shows the number of visits."></svg>
+        <div class="legend"><span><i class="sw" style="background:var(--c1);height:10px;width:10px;border-radius:50%"></i>X just moved</span><span><i class="sw" style="background:var(--c3);height:10px;width:10px;border-radius:50%"></i>O just moved</span><span><i class="sw" style="background:var(--c4)"></i>current simulation</span><span>numbers: square of the move</span></div>
+        <div class="phase" aria-live="polite"><b id="mph">idle</b><span id="mtxt">The tree has only the root: the start position.</span></div>
+      </div>
+      <div id="mnode"></div>
     </div>
   </div>
-  <p class="s">Green frame: the move with the most visits (what MCTS would play now). Purple: the move of the last simulation. In the strip, purple squares are moves added by the expansion step, numbers are the random rollout moves.</p>
+  <p class="s">The tree shows 4 levels (the root and 3 moves). Deeper positions exist in the search, but are not drawn; a node with hidden children has a small grey tick under it. Squares are numbered 1 to 9 row by row.</p>
+
+  <h3>The algorithm</h3>
+  <p>The whole of MCTS fits in a few lines. The highlighted lines are the step the animation above is in.</p>
+  <pre class="code" id="mcode"><span data-p="all"><b>function</b> MCTS(start position, number of simulations):</span><span data-p="all">    root ← new node(start position)</span><span data-p="all">    <b>repeat</b> number of simulations <b>times</b>:</span><span data-p="select">        <i># 1 Selection: walk down the tree</i></span><span data-p="select">        node ← root</span><span data-p="select">        <b>while</b> node has no untried moves <b>and</b> node has children:</span><span data-p="select">            node ← the child c of node with the largest UCT(c)</span><span data-p="expand">        <i># 2 Expansion: grow the tree by one node</i></span><span data-p="expand">        <b>if</b> node has untried moves:</span><span data-p="expand">            m ← pick one untried move at random</span><span data-p="expand">            node ← add child(node, position after m)</span><span data-p="simulate">        <i># 3 Simulation: play the rest of the game at random</i></span><span data-p="simulate">        position ← node.position</span><span data-p="simulate">        <b>while</b> game in position not over:</span><span data-p="simulate">            play a random legal move in position</span><span data-p="simulate">        result ← winner of position</span><span data-p="backprop">        <i># 4 Backpropagation: update every node on the path</i></span><span data-p="backprop">        <b>while</b> node ≠ nothing:</span><span data-p="backprop">            node.n ← node.n + 1</span><span data-p="backprop">            node.W ← node.W + (1 if node.mover won, ½ if draw, 0 if lost)</span><span data-p="backprop">            node ← node.parent</span><span data-p="all">    <b>return</b> the move of the root child with the most visits</span><span data-p="uct"> </span><span data-p="uct"><b>function</b> UCT(c):              <i># c.mover = player whose move led to c</i></span><span data-p="uct">    <b>return</b> c.W / c.n  +  C · sqrt( ln(c.parent.n) / c.n )      <i># C = 1</i></span></pre>
+  <p>Two details make it work. Each node keeps its result \(W\) from the view of the player who made the move into it, so at every level the player to move picks the child that is best for themself. And the exploration term grows slowly for a move that is not tried (\(\ln N\) rises) and shrinks fast once it is (\(n\) rises), so every move is tried now and then, but most simulations go to the best ones.</p>
 
   <h3>MCTS in Photosynthese</h3>
   <div class="cards">
@@ -191,7 +218,7 @@ aside.src ul{margin:0;padding-left:1.1em}
     <div class="card"><h4>Random rollouts</h4><p>Rollouts play uniformly random legal actions to the end of the game. The C++ engine runs about 40,000 simulations per second on one core.</p></div>
     <div class="card"><h4>Names in this report</h4><p><code>mcts:1000</code> is MCTS with 1,000 simulations per decision, <code>mcts:5000</code> with 5,000. <code>mcts:1000</code> is the fixed Elo anchor (rating 1500).</p></div>
   </div>
-  <p>The weakness of random rollouts in Photosynthese: a game lasts 120 to 210 decisions, and random play wastes light and plants anywhere. The result of one random game says little about a position. The next tab replaces most of the rollout with a scoring function.</p>
+  <p>The weakness of random rollouts in Photosynthese: a game lasts 120 to 210 decisions, and random play wastes light and plants anywhere. The result of one random game says little about a position. The next tab replaces most of the rollout with a scoring function, and tab 4 compares all three searches side by side.</p>
 </section>
 
 <!-- ================= 2 SCORING ================= -->
@@ -327,9 +354,59 @@ aside.src ul{margin:0;padding-left:1.1em}
     </tbody></table></div>
 </section>
 
-<!-- ================= 4 TRAINING ================= -->
+<!-- ================= 4 MCTS WITH KNOWLEDGE ================= -->
+<section role="tabpanel" id="hybrid" hidden>
+  <p class="kicker">Tab 4 · MCTS with a scoring function or a network</p>
+  <h2>Plain MCTS, MCTS + v1 and AlphaZero are the same algorithm with two parts swapped</h2>
+  <p class="lead">All three run the four steps of tab 1. Only two parts change: the rule that picks a child in step 1, and how a new node is judged in step 3. Everything else, including backpropagation and the final move choice, stays the same.</p>
+
+  <div class="scroll"><table class="cmp">
+    <thead><tr><th></th><th>Plain MCTS</th><th>MCTS + scoring function v1</th><th>AlphaZero search</th></tr></thead>
+    <tbody>
+      <tr><td>1 Selection</td><td>UCT: \(Q + C\sqrt{\ln N / n}\)</td><td>UCT, the same</td><td class="chg">PUCT: \(Q + c\,P\,\sqrt{N}/(1+n)\), guided by the network's policy \(P\)</td></tr>
+      <tr><td>2 Expansion</td><td>a random untried move</td><td>a random untried move</td><td class="chg">the move with the best PUCT score; the network gives its prior</td></tr>
+      <tr><td>3 Judging the new node</td><td>random rollout to the end: \(r \in \{1, \tfrac1k, 0\}\)</td><td class="chg">random rollout for 2 rounds, then \(r_p = \sigma(\Delta_p/10)\) from v1</td><td class="chg">no rollout: \(r_p = v_p\), the network's win chance for player \(p\)</td></tr>
+      <tr><td>4 Backpropagation</td><td>\(n{+}1,\ W{+}r\)</td><td>the same</td><td>the same</td></tr>
+      <tr><td>Cost per simulation</td><td>about 25 µs (a whole random game)</td><td>about 3 µs (only 2 rounds)</td><td>one network evaluation, about 100× plain MCTS</td></tr>
+      <tr><td>Bots in this report</td><td><code>mcts:1000</code>, <code>mcts:5000</code></td><td><code>mcts:3000:eval=v1:rounds=2</code>, <code>mcts:20000:…</code></td><td><code>az:…:sims=200</code></td></tr>
+    </tbody></table></div>
+  <p class="s">Shaded cells: what changes compared with plain MCTS.</p>
+
+  <h3>Try it: the same position, three searches</h3>
+  <p>The same tic-tac-toe position as in tab 1. Switch the search and run it. In the small game, the scoring function counts open lines the way v1 counts trees: a line with one own mark and none of the opponent's is worth 1, with two marks 4. The value for X is \(\sigma\bigl((\text{X lines} - \text{O lines})/3\bigr)\), or 0.95 if the player to move can win at once. For the network search we use a hand-written stand-in: its policy prefers a winning move, then a blocking move, then the centre, the corners, the edges, and its value is the same function. A real network learns both from self-play.</p>
+  <div class="seg" id="hmode"><button data-m="plain" aria-pressed="false">Plain MCTS</button><button data-m="v1" aria-pressed="true">MCTS + scoring function</button><button data-m="net" aria-pressed="false">Network-guided (PUCT)</button></div>
+  <div class="panel">
+    <div class="ctl">
+      <div class="btns"><button class="pri" id="hstep">Step</button><button id="hrun">Run</button><button id="h100">+100 at once</button><button id="h0">Reset</button></div>
+      <label for="hspeed">Speed <input type="range" id="hspeed" min="0" max="100" value="35"></label>
+    </div>
+    <div class="tview">
+      <div>
+        <svg id="htree" class="tree" role="img" aria-label="The search tree of the chosen search. Each dot is a position; dot size shows the number of visits."></svg>
+        <div class="legend"><span><i class="sw" style="background:var(--c1);height:10px;width:10px;border-radius:50%"></i>X just moved</span><span><i class="sw" style="background:var(--c3);height:10px;width:10px;border-radius:50%"></i>O just moved</span><span><i class="sw" style="background:var(--c4)"></i>current simulation</span></div>
+        <div class="phase" aria-live="polite"><b id="hph">idle</b><span id="htxt"></span></div>
+      </div>
+      <div id="hnode"></div>
+    </div>
+  </div>
+  <p class="s">Run 100 simulations in each mode and compare. Plain MCTS spreads its visits widely. The network search puts most visits on square 8 from the start and grows a deep, narrow tree: it looks further ahead with the same number of simulations.</p>
+
+  <h3>The algorithm, with the parts that change</h3>
+  <p>The lines that belong to the chosen search are bright, the others are greyed out. During the animation, the current step is highlighted.</p>
+  <pre class="code" id="hcode"><span data-p="all"><b>repeat</b> number of simulations <b>times</b>:</span><span data-p="select">    <i># 1 Selection</i></span><span data-p="select">    node ← root</span><span data-p="select" data-m="plain v1">    <b>while</b> node has no untried moves <b>and</b> node has children:</span><span data-p="select" data-m="plain v1">        node ← child c with the largest  c.W/c.n + C·sqrt(ln node.n / c.n)        <i># UCT</i></span><span data-p="select" data-m="net">    <b>loop</b>:</span><span data-p="select" data-m="net">        a ← move with the largest  Q(a) + c·P(a)·sqrt(node.n) / (1 + n(a))      <i># PUCT</i></span><span data-p="select" data-m="net">        <b>if</b> child for a has no visits yet: <b>stop</b>   <b>else</b>: node ← child for a</span><span data-p="expand">    <i># 2 Expansion</i></span><span data-p="expand" data-m="plain v1">    node ← add child for a random untried move</span><span data-p="expand" data-m="net">    node ← add child for a;   P(·) ← policy of the network at node</span><span data-p="simulate">    <i># 3 Judge the new node</i></span><span data-p="simulate" data-m="plain">    play random moves until the game ends;   r ← 1 / ½ / 0 for each player</span><span data-p="simulate" data-m="v1">    play random moves for 2 rounds (or to the end)</span><span data-p="simulate" data-m="v1">    Δ_p ← V_p − max over others V_q      <i># v1 values</i></span><span data-p="simulate" data-m="v1">    r_p ← 1 / (1 + exp(−Δ_p / 10))</span><span data-p="simulate" data-m="net">    r_p ← v_p(node)                        <i># network: win chance per player, no rollout</i></span><span data-p="backprop">    <i># 4 Backpropagation (the same for all three)</i></span><span data-p="backprop">    <b>for each</b> node on the path:  node.n ← node.n + 1;  node.W ← node.W + r for node.mover</span><span data-p="all"><b>play</b> the root child with the most visits</span></pre>
+
+  <h3>In Photosynthese</h3>
+  <div class="cards">
+    <div class="card"><h4>MCTS + v1: short rollouts</h4><p>A rollout stops after 2 rounds (each player's turns plus one sun move). Then v1 values every player, and each one is compared with the strongest opponent: \(r_p = \sigma(\Delta_p/10)\). The values go into the max-n tree as one value per player.</p></div>
+    <div class="card"><h4>AlphaZero: one network call per simulation</h4><p>A new leaf is sent to the network, which returns the policy \(P\) over all 1,485 actions and a win chance for every seat. The search collects many leaves (marking them with a "virtual loss" so that it picks different ones) and evaluates them in one GPU batch.</p></div>
+    <div class="card"><h4>Fewer, better simulations</h4><p>Random rollouts are noisy, so plain MCTS needs many. v1 makes each simulation cheaper and less noisy, but its hand-set weights add a bias. The network is learned, and 200 network simulations beat 20,000 simulations of MCTS + v1 at every player count (tab 7).</p></div>
+    <div class="card"><h4>Only in training</h4><p>Self-play adds Dirichlet noise to the root prior and samples the first 30 moves in proportion to the visits, so that the network sees varied positions. In the tournament the search is deterministic: no noise, always the most visited move.</p></div>
+  </div>
+</section>
+
+<!-- ================= 5 TRAINING ================= -->
 <section role="tabpanel" id="training" hidden>
-  <p class="kicker">Tab 4 · Training facts</p>
+  <p class="kicker">Tab 5 · Training facts</p>
   <h2>33 GPU hours on a free Colab T4 took the network from teacher level to far above it</h2>
   <p class="lead">Run az1 trained in 10 Google Colab sessions on an NVIDIA Tesla T4. The numbers below are summed from the training log up to iteration 237.</p>
   <div class="facts" id="facts"></div>
@@ -359,9 +436,9 @@ aside.src ul{margin:0;padding-left:1.1em}
     </tbody></table></div>
 </section>
 
-<!-- ================= 5 EVALUATION ================= -->
+<!-- ================= 6 EVALUATION ================= -->
 <section role="tabpanel" id="evaluation" hidden>
-  <p class="kicker">Tab 5 · How we evaluate</p>
+  <p class="kicker">Tab 6 · How we evaluate</p>
   <h2>Every bot plays mixed tables from random openings, and Elo turns all results into one scale</h2>
   <p class="lead">Snapshots of the network (iterations 20, 60, 100, 140, 180, 220 and 237) played a tournament against the classic bots, separately for 2, 3 and 4 players. Every rating has a 95% interval.</p>
 
@@ -413,9 +490,9 @@ aside.src ul{margin:0;padding-left:1.1em}
   <div class="note warn">The ratings of different player counts are separate scales: each is anchored at <code>mcts:1000</code> = 1500 for its own player count. An Elo of 1950 at 4 players is not comparable with 1950 at 2 players.</div>
 </section>
 
-<!-- ================= 6 RESULTS ================= -->
+<!-- ================= 7 RESULTS ================= -->
 <section role="tabpanel" id="results" hidden>
-  <p class="kicker">Tab 6 · Results</p>
+  <p class="kicker">Tab 7 · Results</p>
   <h2>The network beats every classic bot at 2, 3 and 4 players. At 3 and 4 players it has stopped improving since iteration 100</h2>
   <p class="lead">At 2 players the best network is 588 Elo above the strongest classic bot, and still getting better. At 3 and 4 players the lead is 505 and 390 Elo, but the snapshots from iteration 100 on are all within each other's intervals.</p>
   <div class="facts" id="rfacts"></div>
@@ -450,7 +527,7 @@ aside.src ul{margin:0;padding-left:1.1em}
       <li>Training log <code>runs/az1/log.jsonl</code> (iterations 0–237) and <code>config.json</code></li>
       <li>Tournament results <code>results/snap_2p.json</code>, <code>snap_3p.json</code>, <code>snap_4p.json</code>, made with <code>tools/tournament.py</code></li>
       <li>Code: <code>engine/</code> (C++ rules, MCTS, PUCT), <code>alphazero/</code> (network, training), <code>heuristics/definitions.py</code> (v1)</li>
-      <li>Models: GitHub release <code>models-iter237</code> of felixschlechte2/ps_bot</li>
+      <li>Repository: <a href="https://github.com/felixschlechte2/ps_bot">github.com/felixschlechte2/ps_bot</a>; models: release <a href="https://github.com/felixschlechte2/ps_bot/releases/tag/models-iter237">models-iter237</a></li>
     </ul>
   </aside>
 </section>
@@ -468,7 +545,7 @@ const fmt = (x, d = 0) => x.toLocaleString('en-US', {minimumFractionDigits: d, m
 const math = el => { if (window.renderMathInElement) renderMathInElement(el, {delimiters: [{left: '\\[', right: '\\]', display: true}, {left: '\\(', right: '\\)', display: false}], throwOnError: false}); };
 
 /* ---------- tabs ---------- */
-const tabs = ['mcts', 'scoring', 'alphazero', 'training', 'evaluation', 'results'];
+const tabs = ['mcts', 'scoring', 'alphazero', 'hybrid', 'training', 'evaluation', 'results'];
 const drawers = {};
 function show() {
   const t = tabs.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'mcts';
@@ -507,65 +584,202 @@ function chart(svg, o) {
 }
 function watch(svg, draw) { const ro = new ResizeObserver(() => { if (svg.clientWidth) draw(); }); ro.observe(svg); return draw; }
 
-/* ---------- 1: tic-tac-toe MCTS ---------- */
+/* ---------- tic-tac-toe search trees (tab 1 and tab 4) ---------- */
 const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
 const START = ['X','O','X','','O','','','',''];
-const winner = b => { for (const [a, c, d] of LINES) if (b[a] && b[a] === b[c] && b[a] === b[d]) return b[a]; return b.includes('') ? null : 'draw'; };
+const winLine = b => LINES.find(([a, c, d]) => b[a] && b[a] === b[c] && b[a] === b[d]);
+const winner = b => { const l = winLine(b); return l ? b[l[0]] : b.includes('') ? null : 'draw'; };
 const other = p => p === 'X' ? 'O' : 'X';
 const empties = b => b.map((v, i) => v ? -1 : i).filter(i => i >= 0);
-let root, last;
-function node(b, mover, move, parent) { return {b, mover, move, parent, kids: [], untried: winner(b) ? [] : empties(b), n: 0, w: 0}; }
-function reset() { root = node(START, 'O', null, null); last = null; drawM(); }
-const uct = (c, N) => c.w / c.n + Math.sqrt(Math.log(N) / c.n);
-function simulate() {
-  let nd = root; const path = [root];
-  while (!nd.untried.length && nd.kids.length) { nd = nd.kids.reduce((a, c) => uct(c, nd.n) > uct(a, nd.n) ? c : a); path.push(nd); }
-  let expanded = null;
-  if (nd.untried.length) {
-    const i = Math.floor(Math.random() * nd.untried.length), mv = nd.untried.splice(i, 1)[0];
-    const b = nd.b.slice(); const p = other(nd.mover); b[mv] = p;
-    expanded = node(b, p, mv, nd); nd.kids.push(expanded); nd = expanded; path.push(nd);
-  }
-  const b = nd.b.slice(); let p = other(nd.mover); const roll = [];
-  while (!winner(b)) { const e = empties(b); const mv = e[Math.floor(Math.random() * e.length)]; b[mv] = p; roll.push(mv); p = other(p); }
-  const res = winner(b);
-  for (const x of path) { x.n++; x.w += res === 'draw' ? 0.5 : res === x.mover ? 1 : 0; }
-  last = {path, expanded, roll, end: b, res};
+const toMove = b => b.filter(v => v === 'X').length > b.filter(v => v === 'O').length ? 'O' : 'X';
+const canWin = (b, p) => empties(b).some(i => { const c = b.slice(); c[i] = p; return winner(c) === p; });
+/* scoring function for tic-tac-toe, like v1: open lines count, two in a line counts 4 */
+function lineScore(b) {
+  let sx = 0, so = 0;
+  for (const l of LINES) { const v = l.map(i => b[i]); const x = v.filter(c => c === 'X').length, o = v.filter(c => c === 'O').length; if (!o) sx += x * x; if (!x) so += o * o; }
+  return {sx, so};
 }
-function mini(b, marks = {}) { return '<span class="mini">' + b.map((v, i) => `<i class="${marks[i] || v}">${marks[i] === 'n' ? v : marks[i] ? marks[i] : v}</i>`).join('') + '</span>'; }
-function drawM() {
-  const kids = Object.fromEntries(root.kids.map(k => [k.move, k]));
-  const best = root.kids.length ? root.kids.reduce((a, c) => c.n > a.n ? c : a).move : -1;
-  const lastMove = last && last.path[1] ? last.path[1].move : -1;
-  $('board').innerHTML = START.map((v, i) => {
-    if (v) return `<div class="${v}">${v}</div>`;
-    const k = kids[i]; const share = k ? k.n / Math.max(1, root.n) : 0;
-    const bg = `background:color-mix(in srgb, var(--c2) ${Math.round(share * 70)}%, var(--bg))`;
-    return `<div class="e${i === best ? ' best' : ''}${i === lastMove ? ' last' : ''}" style="${bg}">${k ? `<span><b>n = ${k.n}</b>Q = ${(k.w / k.n).toFixed(2)}</span>` : '<span>not tried</span>'}</div>`;
-  }).join('');
-  $('msum').textContent = `${root.n} simulations · tree has ${count(root)} nodes`;
-  if (!last) { $('mpath').innerHTML = '<span class="s">No simulation yet. Press “1 simulation”.</span>'; $('mlog').textContent = ''; $('muct').innerHTML = '\\(\\mathrm{UCT}(a) = Q(a) + \\sqrt{\\ln N / n(a)}\\)'; math($('muct')); return; }
-  const {path, expanded, roll, end, res} = last;
-  let h = '';
-  path.slice(1).forEach((nd, i) => {
-    const marks = {}; marks[nd.move] = 'n';
-    h += `<div>${mini(nd.b, marks)}<span>${nd === expanded ? 'expansion' : 'selection'}: ${nd.mover} on ${nd.move + 1}</span></div><span class="arr">→</span>`;
+function valueX(b) {
+  const w = winner(b); if (w) return w === 'X' ? 1 : w === 'O' ? 0 : 0.5;
+  const p = toMove(b); if (canWin(b, p)) return p === 'X' ? 0.95 : 0.05;
+  const {sx, so} = lineScore(b); return 1 / (1 + Math.exp(-(sx - so) / 3));
+}
+/* stand-in for the network's policy: winning move > blocking move > centre > corner > edge */
+function priors(b) {
+  const p = toMove(b), e = empties(b), s = e.map(i => {
+    const c = b.slice(); c[i] = p; if (winner(c) === p) return 4;
+    const d = b.slice(); d[i] = other(p); if (winner(d) === other(p)) return 3;
+    return i === 4 ? 1.6 : [0, 2, 6, 8].includes(i) ? 1.3 : 1;
   });
-  const rm = {}; roll.forEach((mv, i) => rm[mv] = String(i + 1));
-  h += `<div>${mini(end, rm)}<span>rollout: ${roll.length} random moves</span></div>`;
-  $('mpath').innerHTML = h;
-  const who = res === 'draw' ? 'Draw: every node on the path gets r = 0.5.' : `${res} wins: nodes where ${res} moved get r = 1, the others r = 0.`;
-  $('mlog').innerHTML = `<b>Backpropagation.</b> ${who} Squares are numbered 1–9 row by row.`;
-  const k = path[1]; if (k && k.n > 1 && root.n > 1) {
-    const N = root.n - 1, n = k.n - 1, q = n ? (k.w - (k.mover === res ? 1 : res === 'draw' ? 0.5 : 0)) / n : 0;
-    $('muct').innerHTML = `Before this simulation, square ${k.move + 1} had \\(n = ${n}\\), \\(Q = ${q.toFixed(2)}\\) at \\(N = ${N}\\): \\[\\mathrm{UCT} = ${q.toFixed(2)} + \\sqrt{\\tfrac{\\ln ${N}}{${n}}} = ${(q + Math.sqrt(Math.log(N) / Math.max(1, n))).toFixed(2)}\\]`;
-  } else $('muct').innerHTML = `Square ${k ? k.move + 1 : ''} had no visits yet, so it was tried before any UCT comparison.`;
-  math($('muct'));
+  const ex = s.map(v => Math.exp(1.5 * v)), z = ex.reduce((a, v) => a + v, 0);
+  return Object.fromEntries(e.map((i, k) => [i, ex[k] / z]));
 }
-const count = nd => 1 + nd.kids.reduce((s, k) => s + count(k), 0);
-const runM = k => { for (let i = 0; i < k; i++) simulate(); drawM(); };
-$('m1').onclick = () => runM(1); $('m10').onclick = () => runM(10); $('m100').onclick = () => runM(100); $('m0').onclick = reset;
-reset();
+const DMAX = 3, CPUCT = 1.25;
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const resWord = r => r === 'draw' ? 'a draw' : r + ' wins';
+const PHASE = {select: '1 Selection', expand: '2 Expansion', simulate: '3 Simulation', evaluate: '3 Evaluation', backprop: '4 Backpropagation'};
+
+function makeTree(pre, getMode) {
+  const el = s => $(pre + s);
+  let root, sel, uid = 0, busy = false, running = false, anim = null, last = null;
+  const mode = () => getMode();
+  const node = (b, mover, move, parent) => ({id: ++uid, b, mover, move, parent, depth: parent ? parent.depth + 1 : 0, kids: [], untried: winner(b) ? [] : empties(b), n: 0, w: 0, P: null});
+  const uct = c => c.w / c.n + Math.sqrt(Math.log(c.parent.n) / c.n);
+  const fpu = x => (x.n ? 1 - x.w / x.n : 0.5) - 0.1;
+  const prior = x => x.P || (x.P = priors(x.b));
+  const puct = (x, m) => { const c = x.kids.find(k => k.move === m), q = c && c.n ? c.w / c.n : fpu(x), n = c ? c.n : 0, u = CPUCT * prior(x)[m] * Math.sqrt(Math.max(1, x.n)) / (1 + n); return {q, u, s: q + u}; };
+  const gain = (x, vx) => x.mover === 'X' ? vx : 1 - vx;
+  const name = x => x.parent ? `${x.mover} on ${x.move + 1}` : 'root';
+  const child = (x, m) => { const b = x.b.slice(); b[m] = other(x.mover); const c = node(b, other(x.mover), m, x); x.kids.push(c); x.kids.sort((a, d) => a.move - d.move); return c; };
+  function plan() {
+    const md = mode(); let nd = root; const path = [root], why = new Map();
+    let exp = null;
+    if (md === 'net') {
+      while (!winner(nd.b)) {
+        const legal = empties(nd.b); let best = legal[0], bs = null;
+        for (const m of legal) { const s = puct(nd, m); if (!bs || s.s > bs.s) { bs = s; best = m; } }
+        const c = nd.kids.find(k => k.move === best);
+        if (c && c.n) { why.set(c, `PUCT = Q ${bs.q.toFixed(2)} + U ${bs.u.toFixed(2)} = ${bs.s.toFixed(2)}`); nd = c; path.push(c); continue; }
+        exp = c || child(nd, best); nd.untried = nd.untried.filter(m => m !== best);
+        why.set(exp, `prior P = ${prior(nd)[best].toFixed(2)}, PUCT ${bs.s.toFixed(2)}`); path.push(exp); nd = exp; break;
+      }
+      const vx = valueX(nd.b);
+      return {md, path, exp, why, roll: [], end: nd.b, vx, res: winner(nd.b)};
+    }
+    while (!nd.untried.length && nd.kids.length) { nd = nd.kids.reduce((a, c) => uct(c) > uct(a) ? c : a); why.set(nd, `UCT ${uct(nd).toFixed(2)}`); path.push(nd); }
+    if (nd.untried.length) { const m = nd.untried.splice(Math.floor(Math.random() * nd.untried.length), 1)[0]; exp = child(nd, m); path.push(exp); nd = exp; }
+    const b = nd.b.slice(), roll = [], cap = md === 'v1' ? 2 : 99;
+    while (!winner(b) && roll.length < cap) { const e = empties(b), m = e[Math.floor(Math.random() * e.length)]; b[m] = toMove(b); roll.push(m); }
+    return {md, path, exp, why, roll, end: b, vx: valueX(b), res: winner(b)};
+  }
+  const backprop = p => { for (const x of p.path) { x.n++; x.w += gain(x, p.vx); } };
+  const delay = () => still ? 0 : Math.round(700 * Math.pow(0.04, el('speed').value / 100));
+  function setPhase(ph, txt) {
+    el('ph').textContent = ph ? PHASE[ph] : 'idle'; el('ph').className = ph ? 'on' : '';
+    el('txt').textContent = txt;
+    const md = mode();
+    for (const s of el('code').children) {
+      const pm = s.dataset.p === ph || (ph === 'evaluate' && s.dataset.p === 'simulate');
+      s.classList.toggle('on', !!ph && pm && (!s.dataset.m || s.dataset.m.includes(md)));
+      s.classList.toggle('off', !!s.dataset.m && !s.dataset.m.includes(md));
+    }
+  }
+  function evalText(p) {
+    if (p.res && !p.roll.length) return `This position is already over: ${resWord(p.res)}.`;
+    if (p.md === 'net') return `No rollout: the network says X's win chance here is ${p.vx.toFixed(2)}.`;
+    const mv = p.roll.map(m => m + 1).join(', ');
+    if (p.md === 'v1' && !p.res) { const {sx, so} = lineScore(p.end); return `Play 2 random moves (${mv}), then score: X lines ${sx}, O lines ${so} → value for X σ((${sx} − ${so}) / 3) = ${p.vx.toFixed(2)}.`; }
+    return `Play ${p.roll.length} random move${p.roll.length > 1 ? 's' : ''} (${mv}) to the end: ${resWord(p.res)}.`;
+  }
+  async function step() {
+    const p = plan(), d = delay();
+    if (!d) { backprop(p); last = p; anim = null; draw(); return; }
+    anim = {path: [], p, flash: null, roll: false};
+    for (const x of p.exp ? p.path.slice(0, -1) : p.path) {
+      anim.path.push(x);
+      setPhase('select', x === root ? 'Start at the root.' : `Go to the child with the largest score: ${name(x)}, ${p.why.get(x)}.`);
+      draw(); await sleep(d);
+    }
+    if (p.exp) {
+      anim.path.push(p.exp);
+      setPhase('expand', p.md === 'net' ? `Square ${p.exp.move + 1} has no visits yet: add it as a new node (${p.why.get(p.exp)}).` : `Square ${p.exp.move + 1} was not tried here yet: add it to the tree as a new node.`);
+      draw(); await sleep(d * 1.6);
+    } else setPhase('expand', 'The game is already over in this node, so there is nothing to add.');
+    anim.roll = true;
+    setPhase(p.md === 'net' ? 'evaluate' : 'simulate', evalText(p));
+    draw(); await sleep(d * 2.2);
+    for (const x of p.path.slice().reverse()) {
+      x.n++; x.w += gain(x, p.vx); anim.flash = x;
+      setPhase('backprop', `${name(x)}: n + 1, W + ${gain(x, p.vx).toFixed(2)} (value for ${x.parent ? x.mover : 'O, who moved last'}).`);
+      draw(); await sleep(d * 0.8);
+    }
+    last = p; anim = null; draw();
+  }
+  async function guard(fn) { if (busy) return; busy = true; try { await fn(); } finally { busy = false; } }
+  function reset() { running = false; el('run').textContent = 'Run'; uid = 0; root = node(START, 'O', null, null); sel = root; last = null; anim = null; setPhase(null, 'The tree has only the root: the start position.'); draw(); }
+  el('step').onclick = () => guard(async () => { await step(); setPhase(null, `Done: ${root.n} simulations so far.`); });
+  el('run').onclick = () => {
+    if (running) { running = false; el('run').textContent = 'Run'; return; }
+    running = true; el('run').textContent = 'Pause';
+    guard(async () => { while (running) { await step(); if (!delay()) await sleep(30); } setPhase(null, `Paused after ${root.n} simulations.`); });
+  };
+  el('100').onclick = () => guard(async () => { for (let i = 0; i < 100; i++) { const p = plan(); backprop(p); last = p; } setPhase(null, `Ran 100 simulations at once: ${root.n} so far.`); draw(); });
+  const resetSoon = () => { running = false; if (busy) { setTimeout(resetSoon, 60); return; } reset(); };
+  el('0').onclick = resetSoon;
+  const find = id => { const f = x => x.id === id ? x : x.kids.reduce((r, k) => r || f(k), null); return f(root) || root; };
+
+  function draw() {
+    const svg = el('tree'), W = svg.clientWidth || 600, H = svg.clientHeight || 440;
+    const units = x => x.depth < DMAX && x.kids.length ? x.kids.reduce((s, k) => s + units(k), 0) : 1;
+    const pos = new Map(), top = 24, rowH = (H - top - 46) / DMAX, unitW = (W - 24) / units(root);
+    (function place(x, left) {
+      pos.set(x, {x: 12 + (left + units(x) / 2) * unitW, y: top + x.depth * rowH});
+      if (x.depth < DMAX) { let l = left; for (const k of x.kids) { place(k, l); l += units(k); } }
+    })(root, 0);
+    const onPath = new Set(anim ? anim.path : []);
+    const R = x => x === root ? 15 : Math.max(4, 3 + 13 * Math.sqrt(x.n / Math.max(1, root.n)));
+    let edges = '', dots = '', labels = '';
+    for (const [x, q] of pos) {
+      const r = R(x), on = onPath.has(x);
+      if (x.parent) {
+        const pp = pos.get(x.parent), wv = on ? 4 : 1 + 4 * Math.sqrt(x.n / Math.max(1, root.n));
+        edges += `<line x1="${pp.x}" y1="${pp.y}" x2="${q.x}" y2="${q.y}" stroke="var(${on ? '--c4' : '--edge'})" stroke-width="${wv.toFixed(1)}" opacity="${on ? 1 : 0.55}"/>`;
+      }
+      const fresh = anim && x === anim.p.exp && !anim.flash;
+      const fill = x === root ? 'var(--panel)' : fresh ? 'var(--c4)' : `var(${x.mover === 'X' ? '--c1' : '--c3'})`;
+      if (anim && anim.flash === x) dots += `<circle cx="${q.x}" cy="${q.y}" r="${r + 6}" fill="none" stroke="var(--c2)" stroke-width="3"/>`;
+      if (x === sel) dots += `<circle cx="${q.x}" cy="${q.y}" r="${r + 4}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 2"/>`;
+      dots += `<g class="nd" data-id="${x.id}"><circle cx="${q.x}" cy="${q.y}" r="${Math.max(r, 11)}" fill="transparent"/><circle cx="${q.x}" cy="${q.y}" r="${r}" fill="${fill}" stroke="var(${on ? '--c4' : '--ink'})" stroke-width="${on ? 2.5 : x === root ? 1.5 : 0.6}"><title>${name(x)} · n ${x.n} · Q ${x.n ? (x.w / x.n).toFixed(2) : '–'}</title></circle></g>`;
+      if (x.depth >= DMAX && x.kids.length) labels += `<line x1="${q.x}" y1="${q.y + r + 2}" x2="${q.x}" y2="${q.y + r + 9}" stroke="var(--edge)" stroke-width="2"/>`;
+      if (x === root) labels += `<text x="${q.x + 22}" y="${q.y + 4}">root · n ${x.n}</text>`;
+      else if (x.depth === 1) labels += `<text x="${q.x}" y="${q.y - r - 5}" text-anchor="middle" style="fill:var(--ink)">${x.move + 1}</text><text x="${q.x}" y="${q.y + r + 13}" text-anchor="middle">${x.n}</text>`;
+      else if (unitW >= 16) labels += `<text x="${q.x}" y="${q.y - r - 4}" text-anchor="middle">${x.move + 1}</text>`;
+    }
+    if (anim && anim.roll) {
+      let v = anim.path[anim.path.length - 1]; while (!pos.has(v)) v = v.parent;
+      const q = pos.get(v), r = R(v), y2 = Math.min(H - 14, q.y + 46);
+      const word = anim.p.md === 'net' ? `v = ${anim.p.vx.toFixed(2)}` : anim.p.res ? resWord(anim.p.res) : `σ = ${anim.p.vx.toFixed(2)}`;
+      if (anim.p.md === 'net') labels += `<rect x="${q.x - 26}" y="${q.y + r + 8}" width="52" height="20" rx="5" fill="var(--c4b)" stroke="var(--c4)"/><text x="${q.x}" y="${q.y + r + 22}" text-anchor="middle" style="fill:var(--c4)">net</text><text x="${q.x + 32}" y="${q.y + r + 22}" style="fill:var(--c4)">${word}</text>`;
+      else {
+        let d = `M${q.x} ${q.y + r}`; const k = anim.p.roll.length ? Math.min(6, 2 * anim.p.roll.length) : 1;
+        for (let i = 1; i <= k; i++) d += ` L${q.x + (i % 2 ? 7 : -7)} ${q.y + r + (y2 - q.y - r) * i / k}`;
+        labels += `<path d="${d}" fill="none" stroke="var(--c3)" stroke-width="2.5" stroke-dasharray="4 3"/><text x="${q.x + 12}" y="${y2 + 2}" style="fill:var(--c3)">${word}</text>`;
+      }
+    }
+    svg.innerHTML = edges + dots + labels;
+    drawNode();
+  }
+  function drawNode() {
+    const x = sel, md = mode(), wl = winLine(x.b) || [], res = winner(x.b);
+    const board = x.b.map((v, i) => `<div class="${v}${i === x.move ? ' mv' : ''}${wl.includes(i) ? ' win' : ''}">${v || `<span class="nb">${i + 1}</span>`}</div>`).join('');
+    const title = x === root ? 'Root: the start position, X to move' : `${x.mover} played square ${x.move + 1} (depth ${x.depth})`;
+    let st = `<dt>visits n</dt><dd>${x.n}</dd>`;
+    if (x !== root) {
+      st += `<dt>value sum W</dt><dd>${fmt(x.w, 2)} <span class="s">for ${x.mover}</span></dd><dt>mean Q = W / n</dt><dd>${x.n ? (x.w / x.n).toFixed(3) : '–'}</dd>`;
+      if (x.n && md !== 'net') st += `<dt>UCT</dt><dd>${(x.w / x.n).toFixed(2)} + √(ln ${x.parent.n} / ${x.n}) = ${uct(x).toFixed(2)}</dd>`;
+      if (md === 'net') { const s = puct(x.parent, x.move); st += `<dt>prior P</dt><dd>${prior(x.parent)[x.move].toFixed(2)}</dd><dt>PUCT</dt><dd>${s.q.toFixed(2)} + ${s.u.toFixed(2)} = ${s.s.toFixed(2)}</dd>`; }
+    }
+    if (md !== 'plain' && !res) st += `<dt>${md === 'net' ? 'network v (X)' : 'scoring σ (X)'}</dt><dd>${valueX(x.b).toFixed(2)}</dd>`;
+    st += `<dt>status</dt><dd>${res ? 'game over, ' + resWord(res) : (other(x.mover) + ' to move')}</dd>`;
+    const tot = x.kids.reduce((s, k) => s + k.n, 0);
+    const kids = x.kids.filter(k => k.n).sort((a, b) => b.n - a.n).map(k => `<tr><td><button data-id="${k.id}">sq ${k.move + 1}</button></td><td class="num">${k.n}</td><td class="num">${(k.w / k.n).toFixed(2)}</td><td class="num">${md === 'net' ? prior(x)[k.move].toFixed(2) : uct(k).toFixed(2)}</td><td style="width:28%"><span class="bar" style="width:${tot ? k.n / tot * 100 : 0}%"></span></td></tr>`).join('');
+    const left = res ? [] : empties(x.b).filter(m => !x.kids.some(k => k.move === m && k.n));
+    const untried = left.length ? `<p class="s" style="margin:6px 0 0">No visits yet: square${left.length > 1 ? 's' : ''} ${left.map(m => m + 1).join(', ')}.</p>` : '';
+    el('node').innerHTML = `<b>${title}</b><div class="ttt">${board}</div><dl class="nstat">${st}</dl>`
+      + (kids ? `<table class="kids"><thead><tr><th>${other(x.mover)} plays</th><th class="num">n</th><th class="num">Q</th><th class="num">${md === 'net' ? 'P' : 'UCT'}</th><th>visits</th></tr></thead><tbody>${kids}</tbody></table>` : '')
+      + untried
+      + (x.parent ? `<p style="margin:10px 0 0"><button class="up" data-id="${x.parent.id}">← up to ${name(x.parent)}</button></p>` : '');
+  }
+  el('tree').addEventListener('click', e => { const g = e.target.closest('.nd'); if (g) { sel = find(+g.dataset.id); draw(); } });
+  el('node').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) { sel = find(+b.dataset.id); draw(); } });
+  reset();
+  return {draw, reset: resetSoon};
+}
+const tree1 = makeTree('m', () => 'plain');
+let tmode = 'v1';
+const tree2 = makeTree('h', () => tmode);
+$('hmode').onclick = e => { const b = e.target.closest('button'); if (!b) return; tmode = b.dataset.m; for (const x of $('hmode').children) x.setAttribute('aria-pressed', x === b); tree2.reset(); };
 
 /* ---------- 2: scoring function ---------- */
 const wT = t => Math.min(1, Math.max(0, 3 - 3.2 * t));
@@ -719,6 +933,8 @@ function drawH() {
   $('heat').innerHTML = h;
 }
 
+drawers.mcts = [watch($('mtree'), tree1.draw)];
+drawers.hybrid = [watch($('htree'), tree2.draw)];
 drawers.scoring = [watch($('wchart'), drawW), watch($('sig'), drawSig)];
 drawers.training = [watch($('cchart'), drawC)];
 drawers.results = [watch($('echart'), drawE), drawH];
