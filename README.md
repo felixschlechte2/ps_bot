@@ -1,20 +1,39 @@
 # ps_bot
 
-A bot for the board game Photosynthesis (Photosynthese).
+A bot for the board game Photosynthesis (Photosynthese), for 2 to 4 players.
+It has a fast C++ game engine, classic bots (random, greedy, Monte Carlo Tree
+Search), our own scoring function, and an AlphaZero network trained by
+self-play. You can play against all of them in a web UI (in German).
 
-## Layout
+**Report:** how the bots work, how the network was trained and how strong it
+is: [Photosynthese bot report](https://claude.ai/artifact/BramwsPnQYD1BaLdZPY1Jp).
+Its source is in `reports/photosynthese/`.
 
-- `docs/RULES.md` — rules specification (single source of truth for the engine)
-- `engine/` — fast C++20 game engine
-- `bindings/` — Python bindings (module `ps_engine`, built with nanobind)
-- `reference/` — slow, readable Python implementation of the rules, used to
-  cross-check the engine
-- `ui/` — local web UI (FastAPI server + static German frontend)
-- `tools/arena.py` — plays many games between bots and reports win rates
-- `tests/cpp/`, `tests/python/` — tests
-- `bench/` — benchmarks
+In short: after 33 GPU hours on a free Colab T4, the network beats every
+classic bot at 2, 3 and 4 players.
 
-## Setup
+## Contents
+
+1. [Install](#1-install)
+2. [Play against the bot](#2-play-against-the-bot)
+3. [Let bots play each other](#3-let-bots-play-each-other)
+4. [Use the trained network](#4-use-the-trained-network)
+5. [Train your own network](#5-train-your-own-network)
+6. [Write your own scoring function](#6-write-your-own-scoring-function)
+7. [Tests and benchmark](#7-tests-and-benchmark)
+8. [What is where](#8-what-is-where)
+
+## 1. Install
+
+You need Python 3.10 or newer, a C++20 compiler, CMake and Ninja.
+
+On Ubuntu:
+
+```bash
+sudo apt install build-essential cmake ninja-build python3-venv
+```
+
+Then, in the repository folder:
 
 ```bash
 python3 -m venv .venv
@@ -23,93 +42,218 @@ cmake -S . -B build -G Ninja -DPython_EXECUTABLE=$PWD/.venv/bin/python
 cmake --build build
 ```
 
-## Tests
+This builds the engine and its Python module `ps_engine` into `build/`. After
+changes to the C++ code, run `cmake --build build` again.
+
+For anything with the neural network (playing against it, training), also
+install PyTorch. On a laptop without a GPU, the CPU version is enough:
 
 ```bash
-ctest --test-dir build --output-on-failure
-.venv/bin/python -m pytest tests/python reference
+.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/pip install tensorboard
 ```
 
-`tests/python/test_cross_check.py` plays random games in the C++ engine and the
-Python reference in lockstep and compares legal moves and the full state after
-every step. A debug build (`-DCMAKE_BUILD_TYPE=Debug`) additionally checks state
-invariants after every action.
+On a machine with an NVIDIA GPU: `.venv/bin/pip install -r requirements-train.txt`.
 
-## Benchmark
+## 2. Play against the bot
 
 ```bash
-./build/bench_random 2 100000   # players, games
+.venv/bin/python -m ui.server
 ```
 
-## Bots
+Then open http://localhost:8000 in the browser.
 
-- **Random bot**: random legal actions.
-- **MCTS** (`engine/include/ps/mcts.hpp`): Monte Carlo Tree Search over single
-  actions, one value per player (max-n), random rollouts, tree reuse within a
-  turn. About 40k simulations/s on one core.
+- Choose 2 to 4 players and who sits in each seat: you, random, MCTS, or
+  AlphaZero.
+- AlphaZero needs a trained network (section 4) and PyTorch.
+- The analysis panel shows which moves the bot considered on its last turn.
+- You can undo moves, show the shadows, and save or load games as JSON.
 
-- **Greedy** (`greedy:<heuristic>`): plays the action whose result the
-  heuristic rates best.
+All UI text is in `ui/static/de.js`.
 
-Bot specs are documented in `tools/bots.py`, e.g. `random`, `greedy:basic`,
-`mcts:1000`, `mcts:ms=50` (50 ms per decision), `mcts:ms=50:eval=basic:rounds=2`.
+## 3. Let bots play each other
 
-## Heuristics
+A bot is written as a short text, a "spec":
 
-Define your own in `heuristics/definitions.py`: weight tables over position
-features (fast, usable in greedy and MCTS) or Python functions (greedy only).
-Weights can change over the game: a number, a pair (round 1, round 18) or
-keyframes like `{1: 0.8, 12: 0.8, 15: 0.0}`. Show a heuristic's weights per
-round with `.venv/bin/python -m heuristics <name>`.
-MCTS can use a heuristic for rollouts (`greedy=<p>`) and/or to score positions
-after a few rounds instead of playing to the end (`rounds=<n>`).
+| Spec | Bot |
+|---|---|
+| `random` | random legal moves |
+| `greedy:basic` | plays the move that the scoring function `basic` rates best |
+| `mcts:1000` | Monte Carlo Tree Search with 1,000 simulations per decision |
+| `mcts:ms=50` | MCTS with 50 ms per decision |
+| `mcts:3000:eval=v1:rounds=2` | MCTS whose rollouts stop after 2 rounds and score the position with v1 |
+| `az:runs/az1:sims=200` | the AlphaZero network of run `az1` with 200 simulations per move |
 
-## Evaluation: tournament with Elo
+All options are listed in `tools/bots.py`.
+
+**Quick match** between two bots, with win rates:
+
+```bash
+.venv/bin/python -m tools.arena mcts:1000 mcts:3000:eval=v1:rounds=2 --games 100
+```
+
+**Tournament** with Elo ratings for any number of bots:
 
 ```bash
 .venv/bin/python -m tools.tournament random greedy:basic mcts:ms=50 \
     mcts:ms=50:eval=basic:rounds=2 --games 100 --out results/run.json
 ```
 
-Plays every pairing (or every group with `--players 3/4`), then prints Elo
-ratings (Bradley-Terry fit, 95% bootstrap intervals), win rates, average points
-and a head-to-head table. Ratings use a fixed reference, `mcts:1000` = 2000
-(added automatically), so results of different tournaments are comparable; on
-this scale the random bot is at about 1000. Games start with one random setup
-tree per player, each opening played in every seat rotation (`--opening-moves`;
-needed for deterministic bots like az). For 3-4 players with many bots,
-`--tables N` draws N random mixed tables (each bot about equally often) instead
-of all combinations. With `--out`, every game is saved right away and the same
-command resumes an interrupted run. `tools/arena.py` is the quick version for
-one matchup.
+It plays every pairing and prints:
+- Elo ratings with 95% intervals
+- win rates and average points
+- a head-to-head table
 
-## AlphaZero
+Useful options:
 
-Self-play training of a transformer network with PUCT search (C++ search,
-PyTorch network); one network for 2-4 players. Design, inputs and usage:
+| Option | Effect |
+|---|---|
+| `--players 3` or `4` | games with more players; every group of bots plays |
+| `--tables N` | instead of every group: N random mixed tables, each bot about equally often (best for many bots) |
+| `--out file.json` | saves the result and every game; if the run is interrupted, the same command continues where it stopped |
+| `--anchor-rating 1500` | rating of the reference bot `mcts:1000` (default 2000; the report uses 1500) |
+| `--workers 8` | number of processes |
+
+Every game starts with a random setup tree per player. The same opening is
+played with the bots in every seat, so a lucky start does not decide the result.
+
+## 4. Use the trained network
+
+The trained networks are not in git. They are attached to the GitHub release
+`models-iter237`. To download them:
+
+```bash
+gh release download models-iter237 --repo felixschlechte2/ps_bot --dir runs/az1/checkpoints
+```
+
+Without the GitHub CLI, download the files on the
+[release page](https://github.com/felixschlechte2/ps_bot/releases/tag/models-iter237)
+and put them into `runs/az1/checkpoints/`.
+
+- `latest.pt` is the newest network (iteration 237, with optimizer state for
+  further training).
+- `iter_00020.pt` … `iter_00220.pt` are snapshots.
+
+The UI uses the newest `latest.pt` under `runs/`. In tournaments:
+
+```bash
+.venv/bin/python -m tools.tournament az:runs/az1:sims=200 mcts:3000:eval=v1:rounds=2 --games 20
+```
+
+A wildcard adds one bot per checkpoint, e.g. `az:runs/az1/checkpoints/iter_*.pt:sims=200`.
+
+## 5. Train your own network
+
+Details of the method, inputs, settings and log values are in
 [docs/ALPHAZERO.md](docs/ALPHAZERO.md).
 
+### On Google Colab (recommended, free GPU)
+
+1. Open [the notebook in Colab](https://colab.research.google.com/github/felixschlechte2/ps_bot/blob/main/notebooks/colab_train.ipynb).
+2. Choose Runtime → Change runtime type → T4 GPU.
+3. Choose Runtime → Run all.
+
+The notebook:
+- builds the engine
+- creates teacher games once
+- trains with the `colab` preset
+- saves everything in your Google Drive
+
+Colab stops sessions after a few hours. Run all again and training continues
+from the last checkpoint, with the same log. Single settings can be changed in
+`EXTRA_ARGS` in the notebook's settings cell.
+
+### On your own machine
+
 ```bash
-.venv/bin/pip install -r requirements-train.txt
+# a few seconds, to check that everything works
 .venv/bin/python -m alphazero.train --preset smoke --run runs/smoke
-python -m alphazero.train --preset cluster --run runs/az1 --device cuda
-.venv/bin/python -m tools.tournament az:runs/az1 mcts:ms=50 --games 100
+
+# teacher games (CPU), then training on a GPU
+.venv/bin/python -m alphazero.bootstrap --games 10000 --out runs/teacher.npz
+.venv/bin/python -m alphazero.train --preset cluster --run runs/az1 --device cuda \
+    --init-data runs/teacher.npz --pretrain-steps 3000
 ```
 
-Google Colab: `notebooks/colab_train.ipynb` ([open in Colab](https://colab.research.google.com/github/felixschlechte2/ps_bot/blob/main/notebooks/colab_train.ipynb), then Runtime → Run all).
+- Starting the same command again resumes the run.
+- Progress goes to `runs/<name>/log.jsonl` and TensorBoard (`runs/<name>/tensorboard`).
+- A CPU is enough to check that learning starts, but not for a strong network.
 
-## Web UI (German)
+### Snapshot tournament after training
+
+Rate all snapshots of a run against the classic bots, for 2, 3 and 4 players:
 
 ```bash
-.venv/bin/python -m ui.server    # then open http://localhost:8000
+N="az:runs/az1/checkpoints/iter_*.pt:sims=200"
+B="random mcts:5000 mcts:3000:eval=v1:rounds=2 mcts:20000:eval=v1:rounds=2"
+.venv/bin/python -m tools.tournament "$N" $B --players 2 --games 10 --out results/snap_2p.json
+.venv/bin/python -m tools.tournament "$N" $B --players 3 --tables 150 --out results/snap_3p.json
+.venv/bin/python -m tools.tournament "$N" $B --players 4 --tables 84 --out results/snap_4p.json
 ```
 
-Play against the MCTS or random bot, or let bots play each other (2–4 players),
-with a bot analysis panel (candidate moves of the bot's last turn), undo,
-save/load of games as JSON, a shadow overlay and a debug panel. All UI text is
-in `ui/static/de.js`.
+With 7 snapshots this takes about 7 hours on a laptop. To refresh the
+report's numbers afterwards:
 
-## Python usage
+```bash
+.venv/bin/python reports/photosynthese/build_data.py
+```
+
+## 6. Write your own scoring function
+
+Scoring functions ("heuristics") live in `heuristics/definitions.py`. A
+heuristic is a table of weights for position features such as tokens, light,
+or trees on the board. A weight can change over the game:
+- a fixed number
+- a pair (round 1, round 18)
+- keyframes like `{1: 0.8, 12: 0.8, 15: 0.0}`
+
+Add an entry to `HEURISTICS` and use it right away:
+
+```bash
+.venv/bin/python -m heuristics v1                     # weights per round
+.venv/bin/python -m tools.arena greedy:v1 greedy:basic --games 200
+.venv/bin/python -m tools.tournament mcts:3000:eval=my_idea:rounds=2 mcts:3000:eval=v1:rounds=2 --games 100
+```
+
+The docstring at the top of `heuristics/definitions.py` lists all features. Our
+function v1 is explained in tab 2 of the report.
+
+## 7. Tests and benchmark
+
+```bash
+ctest --test-dir build --output-on-failure
+.venv/bin/python -m pytest tests/python reference
+```
+
+- `tests/python/test_cross_check.py` plays random games in the C++ engine and
+  in a slow Python reference implementation side by side. After every step it
+  compares the legal moves and the full state.
+- A debug build (`-DCMAKE_BUILD_TYPE=Debug`) also checks the state for
+  consistency after every action.
+
+Engine speed:
+
+```bash
+./build/bench_random 2 100000   # players, games
+```
+
+## 8. What is where
+
+| Path | Contents |
+|---|---|
+| `docs/RULES.md` | rules specification, the single source of truth for the engine |
+| `engine/` | C++20 engine: rules, features, MCTS, AlphaZero search and encoding |
+| `bindings/` | Python module `ps_engine` (nanobind) |
+| `reference/` | slow, readable Python version of the rules, to cross-check the engine |
+| `heuristics/` | scoring functions |
+| `alphazero/` | network, self-play, training, teacher games |
+| `tools/` | `bots.py` (bot specs), `arena.py`, `tournament.py` |
+| `ui/` | web UI: FastAPI server and German frontend |
+| `notebooks/colab_train.ipynb` | training on Google Colab |
+| `reports/photosynthese/` | source of the report page and the script that fills in its data |
+| `tests/`, `bench/` | tests and benchmarks |
+
+Using the engine from Python:
 
 ```python
 import sys; sys.path.insert(0, "build")
